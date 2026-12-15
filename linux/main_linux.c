@@ -872,7 +872,7 @@ static Menu *build_menu(Pet *p)
         SUB(m, L"Accessories", accessories_menu(p));
     }
     SUB(m, L"Gun", gun_menu());
-    SUB(m, L"Rope (tie friends here)", rope_menu());
+    SUB(m, L"Rope on my cursor", rope_menu());
     SUB(m, L"Physics toys", physics_menu());
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) { ITEM(fr, CHARS[i].name, IDM_BRING + i, 0); any = 1; }

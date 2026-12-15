@@ -685,7 +685,7 @@ static void show_menu(Pet *p)
         AppendMenuW(m, MF_POPUP, (UINT_PTR)accessories_menu(p), L"Accessories");
     }
     AppendMenuW(m, MF_POPUP, (UINT_PTR)gun_menu(), L"Gun");
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)rope_menu(), L"Rope (tie friends here)");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)rope_menu(), L"Rope on my cursor");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)physics_menu(), L"Physics toys");
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++)

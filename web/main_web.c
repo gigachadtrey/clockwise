@@ -420,7 +420,7 @@ static Menu *rope_menu(void)
     rope_note_click();
     Menu *m = mnew();
     wchar_t buf[128];
-    LABEL(m, L"Tick = tied on. The rope hangs from here.");
+    LABEL(m, L"Tick = tied to your cursor. Swing the mouse!");
     SEP(m);
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { swprintf(buf, 128, L"%ls", CHARS[i].name); ITEM(m, buf, IDM_ROPE + i, g_pets[i].rope); any = 1; }

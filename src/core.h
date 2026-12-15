@@ -2160,7 +2160,7 @@ static void drag_frame(Pet *p)
 #ifdef CW_ROPE
     if (p->rope && p->st == ST_DRAG) {
         double ax, ay, dx, dy, d, tx, ty;
-        cx = (int)lround(p->rope_cx); cy = (int)lround(p->rope_cy);        /* the rope hangs from where the menu was opened */
+        pointer_pos(&cx, &cy); p->rope_cx = cx; p->rope_cy = cy;            /* the rope is tied to the cursor and follows it */
         rope_anchor(p, &ax, &ay);
         dx = ax - cx; dy = ay - cy; d = hypot(dx, dy); tx = ax; ty = ay;
         p->rope_slack = d <= p->rope_len;

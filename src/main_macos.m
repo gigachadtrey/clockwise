@@ -698,7 +698,7 @@ static NSMenu *build_menu(Pet *p)
         add_sub(m, @"Accessories", accessories_menu(p));
     }
     add_sub(m, @"Gun", gun_menu());
-    add_sub(m, @"Rope (tie friends here)", rope_menu());
+    add_sub(m, @"Rope on my cursor", rope_menu());
     add_sub(m, @"Physics toys", physics_menu());
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++)
