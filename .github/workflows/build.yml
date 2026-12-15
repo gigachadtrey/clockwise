@@ -73,7 +73,9 @@ jobs:
           ../emsdk/emsdk install latest
           ../emsdk/emsdk activate latest
       - name: Build clockwise.js + clockwise.wasm
-        run: sh web/build-web.sh
+        run: |
+          source ../emsdk/emsdk_env.sh
+          sh web/build-web.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Clockwise-Web

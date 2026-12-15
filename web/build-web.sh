@@ -3,7 +3,7 @@
 # Needs Emscripten (https://emscripten.org). In a shell where it is active (source emsdk_env.sh), run:  sh web/build-web.sh
 set -e
 cd "$(dirname "$0")/.."
-command -v emcc >/dev/null 2>&1 || { [ -f ../emsdk/emsdk_env.sh ] && . ../emsdk/emsdk_env.sh; }
+command -v emcc >/dev/null 2>&1 || { echo "emcc not found: activate Emscripten first (source emsdk_env.sh)"; exit 1; }
 mkdir -p web-out
 emcc -O2 -Isrc web/main_web.c src/frames_data.c src/frames_z.c src/puff.c -lm -o web-out/clockwise.js \
   --no-entry -sMODULARIZE=1 -sEXPORT_NAME=createClockwise -sENVIRONMENT=web \
