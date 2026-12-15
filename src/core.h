@@ -210,7 +210,7 @@ typedef struct Pet {
     double rest_t;                           /* how long he has been lying still */
     Window wh_win; int wh_wall; double wh_dx, wh_dy, wh_t, wh_dur, wh_pause, tg_x, tg_y; int wh_dir, wh_climb, edge_pending, hop_soft; /* hanging from a window / sitting on its edge */
     Window leave_win; double leave_t;        /* window he just left: it cannot catch him for a moment */
-    int climb_kind, climb_wall; Window climb_win; double climb_x;      /* walking to a wall to climb it (1) / to a window's edge to climb down round it (2) */
+    int climb_kind, climb_wall; Window climb_win; double climb_x, climb_gy;      /* walking to a wall to climb it (1) / to a window's edge to climb down round it (2) */
     int wh_down;                             /* on a wall: climbing DOWN to hang under the window */
     int rope; double rope_len; int rope_init;                          /* tied to the cursor by a rope */
     double rope_x[ROPE_N], rope_y[ROPE_N], rope_ox[ROPE_N], rope_oy[ROPE_N];
@@ -2457,13 +2457,13 @@ static void climb_arrive(Pet *p)
     p->climb_kind = 0;
     int x0, yt, x1, yb;
     if (!win_rect(w, &x0, &yt, &x1, &yb)) { set_state(p, ST_STAND, 40); return; }
-    double wx = wall < 0 ? x0 : x1, gy = kind == 2 ? yt + 34 * p->s : p->py - stand_height(p) * 0.55;
+    double wx = wall < 0 ? x0 : x1, gy = kind == 2 ? yt + 34 * p->s : (p->climb_gy > 0 ? p->climb_gy : p->py - stand_height(p) * 0.55);
     p->facing = wall < 0 ? 1 : -1;
     if (!scripted_grab(p, w, wall, wx, gy)) { set_state(p, ST_STAND, 40); return; }
     if (kind == 2) { p->wh_down = 1; p->wh_dur = 999; }
     else { p->wh_climb = 1; p->wh_dur = 0.4; }
 }
-static int g_cw_why, g_cw_cnt[8];
+static int g_cw_why, g_cw_cnt[8], g_cw_want; static double g_cw_gy;
 static int try_climb_wall(Pet *p, int kind)
 {
     if (!RAGDOLL_LIMBS || !on_ground(p) || p->st == ST_SIT || p->rb_on) { g_cw_why = 1 + (!on_ground(p)) * 10 + (p->st == ST_SIT) * 100 + (p->rb_on) * 1000; return 0; }
@@ -2480,10 +2480,13 @@ static int try_climb_wall(Pet *p, int kind)
             if (!win_rect(h->win, &x0, &yt, &x1, &yb)) continue;
             if (x1 - x0 >= pw - 40) continue;                           /* maximised */
             double wx = h->kind == 1 ? x0 : x1, sx = wx + (h->kind == 1 ? -26 : 26) * s;
-            if (gy < h->a + 10 * s || gy > h->b - 10 * s || !climb_room(p, yt)) continue;
-            if (wx < p->work_l + 60 * s || wx > p->work_r - 60 * s || sx < p->work_l + 30 || sx > p->work_r - 30) continue;
-            if (fabs(sx - p->px) > 520 * s) continue;
-            if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; }
+            double gyy = gy; if (gyy > h->b - 14 * s) gyy = h->b - 14 * s;       /* the wall ends a little above his hands: reach up to its lowest part */
+            if (gy - gyy > 70 * s) { g_cw_cnt[1]++; continue; }
+            if (gyy < h->a + 10 * s) { g_cw_cnt[2]++; continue; }
+            if (!climb_room(p, yt)) { g_cw_cnt[3]++; continue; }
+            if (wx < p->work_l + 40 || wx > p->work_r - 40 || sx < p->work_l + 20 || sx > p->work_r - 20) { g_cw_cnt[4]++; continue; }
+            if (fabs(sx - p->px) > 600 * s) { g_cw_cnt[5]++; continue; }
+            if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; g_cw_gy = gyy; }
         }
     } else {                                                            /* from the top of a window: down its wall, round to the underside */
         if (!p->plat) return 0;
@@ -2500,7 +2503,7 @@ static int try_climb_wall(Pet *p, int kind)
     }
     if (pick_i < 0) { g_cw_why = 2; return 0; }
     HSeg *h = &g_hseg[pick_i];
-    p->climb_kind = kind; p->climb_win = h->win; p->climb_wall = h->kind == 1 ? -1 : 1; p->climb_x = px_;
+    p->climb_kind = kind; p->climb_win = h->win; p->climb_wall = h->kind == 1 ? -1 : 1; p->climb_x = px_; p->climb_gy = g_cw_gy; g_cw_gy = 0;
     p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->run_t = 40;
     p->facing = px_ < p->px ? -1 : 1;
     set_state(p, ST_WALK, 500);
