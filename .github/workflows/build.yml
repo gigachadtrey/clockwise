@@ -62,3 +62,19 @@ jobs:
         with:
           name: Clockwise-macOS
           path: Clockwise-macOS.zip
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Emscripten (official emsdk)
+        run: |
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git ../emsdk
+          ../emsdk/emsdk install latest
+          ../emsdk/emsdk activate latest
+      - name: Build clockwise.js + clockwise.wasm
+        run: sh web/build-web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clockwise-Web
+          path: web-out

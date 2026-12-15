@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Clockwise & family - web demo</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#f3f1ec;color:#222}
+header{background:#6a30b8;color:#fff;padding:18px 28px;font-size:22px;font-weight:700}
+main{max-width:900px;margin:0 auto;padding:24px}
+.card{background:#fff;border:1px solid #ddd;border-radius:10px;padding:18px;margin:18px 0;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.row{display:flex;gap:18px;flex-wrap:wrap}.row .card{flex:1;min-width:240px}
+button{font-size:16px;padding:10px 18px;border-radius:8px;border:1px solid #6a30b8;background:#fff;color:#6a30b8}
+.img{height:150px;border-radius:8px;background:linear-gradient(135deg,#f6a,#6af)}
+</style></head><body>
+<header>Clockwise &amp; family - web demo</header>
+<main>
+<div class="card"><h2>Hi!</h2><p>This is just a normal web page. The friends walk around on top of it, stand on the cards, images and buttons, and talk. Right-click one for the menu (size, accessories, gun mode, bring a friend...).</p><button>A button to stand on</button></div>
+<div class="row"><div class="card"><div class="img"></div><h3>Card one</h3><p>Some text so there is something to read.</p></div>
+<div class="card"><div class="img" style="background:linear-gradient(135deg,#fc6,#6c9)"></div><h3>Card two</h3><p>Scroll the page: the friends keep up.</p></div>
+<div class="card"><div class="img" style="background:linear-gradient(135deg,#9cf,#c6f)"></div><h3>Card three</h3><p>Drag a friend and throw them.</p></div></div>
+<div class="card"><h2>More</h2><p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.</p><input placeholder="a text box" style="padding:8px;width:60%"></div>
+<div class="card" style="height:500px"><h2>Tall card</h2></div>
+</main>
+<script src="clockwise.js"></script>
+</body></html>
