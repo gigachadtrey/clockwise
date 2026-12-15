@@ -612,8 +612,6 @@ static HMENU physics_menu(void)
     }
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (g_cgrab ? MF_CHECKED : 0), IDM_CGRAB, L"Friends may grab the cursor");
-    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_POPUP, (UINT_PTR)rope_menu(), L"Tie a friend to a rope here");
     return m;
 }
 static HMENU accessories_menu(Pet *p)
@@ -668,6 +666,8 @@ static void show_menu(Pet *p)
         AppendMenuW(m, MF_STRING, IDM_JUMP, L"Jump onto a window");
         AppendMenuW(m, MF_STRING, IDM_HANG, L"Hang from a window");
         AppendMenuW(m, MF_STRING, IDM_EDGE, L"Sit on a ledge");
+        AppendMenuW(m, MF_STRING, IDM_CLIMB_UP, L"Climb a wall");
+        AppendMenuW(m, MF_STRING, IDM_CLIMB_DOWN, L"Climb down and hang underneath");
         if (p->who == WHO_CLOCKWISE)
             AppendMenuW(m, MF_STRING, IDM_HEAD, p->set == SET_CLOCK ? L"Switch to teen head" : L"Switch to clock head");
         HMENU hm = CreatePopupMenu();
@@ -685,6 +685,7 @@ static void show_menu(Pet *p)
         AppendMenuW(m, MF_POPUP, (UINT_PTR)accessories_menu(p), L"Accessories");
     }
     AppendMenuW(m, MF_POPUP, (UINT_PTR)gun_menu(), L"Gun");
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)rope_menu(), L"Rope (tie friends here)");
     AppendMenuW(m, MF_POPUP, (UINT_PTR)physics_menu(), L"Physics toys");
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++)

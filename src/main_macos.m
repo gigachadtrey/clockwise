@@ -627,8 +627,6 @@ static NSMenu *physics_menu(void)
     }
     add_sep(m);
     add_item(m, @"Friends may grab the cursor", IDM_CGRAB, g_cgrab);
-    add_sep(m);
-    add_sub(m, @"Tie a friend to a rope here", rope_menu());
     return m;
 }
 static NSMenu *accessories_menu(Pet *p)
@@ -680,6 +678,8 @@ static NSMenu *build_menu(Pet *p)
         add_item(m, @"Jump onto a window", IDM_JUMP, 0);
         add_item(m, @"Hang from a window", IDM_HANG, 0);
         add_item(m, @"Sit on a ledge", IDM_EDGE, 0);
+        add_item(m, @"Climb a wall", IDM_CLIMB_UP, 0);
+        add_item(m, @"Climb down and hang underneath", IDM_CLIMB_DOWN, 0);
         if (p->who == WHO_CLOCKWISE)
             add_item(m, p->set == SET_CLOCK ? @"Switch to teen head" : @"Switch to clock head", IDM_HEAD, 0);
         NSMenu *hm = new_menu();
@@ -698,6 +698,7 @@ static NSMenu *build_menu(Pet *p)
         add_sub(m, @"Accessories", accessories_menu(p));
     }
     add_sub(m, @"Gun", gun_menu());
+    add_sub(m, @"Rope (tie friends here)", rope_menu());
     add_sub(m, @"Physics toys", physics_menu());
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++)
@@ -779,7 +780,7 @@ static void poll_pointer(void)
     }
     if (g_debug && getenv("CLOCKWISE_TEST_ROPE") && g_frame == 300) { rope_note_click(); rope_attach(&g_pets[0], 170 * g_pets[0].s); }
     {   static int r_was;                                                 /* R while holding a friend: tie him to a rope */
-        int r = CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 15) ? 1 : 0;
+        int r = (CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 15) || CGEventSourceKeyState(kCGEventSourceStateHIDSystemState, 15)) ? 1 : 0;
         if (r && !r_was) rope_key();
         r_was = r;
     }
@@ -893,6 +894,9 @@ int main(int argc, char **argv)
         activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical
                                                                 reason:@"desktop pets animation"];
         core_init();
+        {   void (^onkey)(NSEvent *) = ^(NSEvent *e) { if (e.keyCode == 15 && !e.isARepeat) dispatch_async(dispatch_get_main_queue(), ^{ rope_key(); }); };     /* R, whatever app has the keyboard */
+            [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:onkey];
+            [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent *(NSEvent *e) { onkey(e); return e; }]; }
         if (ini_get(L"General", L"size", -1) < 0) g_size = SIZE_BIG;    /* Big until another size is picked */
         if (size_arg > 0) g_size = size_arg;
         refresh_plats();

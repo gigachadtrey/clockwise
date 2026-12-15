@@ -802,8 +802,6 @@ static Menu *physics_menu(void)
     }
     SEP(m);
     ITEM(m, L"Friends may grab the cursor", IDM_CGRAB, g_cgrab);
-    SEP(m);
-    SUB(m, L"Tie a friend to a rope here", rope_menu());
     return m;
 }
 static Menu *accessories_menu(Pet *p)
@@ -856,6 +854,8 @@ static Menu *build_menu(Pet *p)
         ITEM(m, L"Jump onto a window", IDM_JUMP, 0);
         ITEM(m, L"Hang from a window", IDM_HANG, 0);
         ITEM(m, L"Sit on a ledge", IDM_EDGE, 0);
+        ITEM(m, L"Climb a wall", IDM_CLIMB_UP, 0);
+        ITEM(m, L"Climb down and hang underneath", IDM_CLIMB_DOWN, 0);
         if (p->who == WHO_CLOCKWISE) ITEM(m, p->set == SET_CLOCK ? L"Switch to teen head" : L"Switch to clock head", IDM_HEAD, 0);
         Menu *hm = mnew();
         int anyone = 0;
@@ -872,6 +872,7 @@ static Menu *build_menu(Pet *p)
         SUB(m, L"Accessories", accessories_menu(p));
     }
     SUB(m, L"Gun", gun_menu());
+    SUB(m, L"Rope (tie friends here)", rope_menu());
     SUB(m, L"Physics toys", physics_menu());
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) { ITEM(fr, CHARS[i].name, IDM_BRING + i, 0); any = 1; }

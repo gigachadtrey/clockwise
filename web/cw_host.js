@@ -275,7 +275,7 @@ Module.cw = (function () {
     on(window, 'resize', resize);
     on(window, 'mousemove', onMove, true);
     on(window, 'mouseup', onUp, true);
-    on(window, 'keydown', function (e) { if ((e.key === 'r' || e.key === 'R') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { var t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return; M._cw_key_r(); } }, true);      /* R while holding a friend: tie him to a rope */
+    on(window, 'keydown', function (e) { if ((e.key === 'r' || e.key === 'R') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { M._cw_key_r(); } }, true);      /* R while holding a friend: tie him to a rope */
     on(window, 'blur', function () { M._cw_pointer(-100000, -100000, 0); });
     on(window, 'contextmenu', onCtx, true);
     on(window, 'keydown', function (e) { if (e.key === 'Escape') closeMenu(); }, true);

@@ -64,6 +64,8 @@ enum { IDM_SAY = 100, IDM_WAVE, IDM_SIT, IDM_FOLLOW, IDM_HEAD, IDM_TINY, IDM_MED
        IDM_BRING = 200, IDM_SET = 300, IDM_ACT = 400, IDM_ACC = 500, IDM_CSLOT = 600, IDM_CSIZE = 610, IDM_WEAPON = 620 };
 #define IDM_ROPE 850            /* + who: tie / untie that friend to the cursor */
 #define IDM_ROPE_CLEAR 880
+#define IDM_CLIMB_UP 842
+#define IDM_CLIMB_DOWN 843
 enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRISE, ST_PET,
        ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
@@ -2135,6 +2137,7 @@ static void rope_note_click(void) { pointer_pos(&g_rope_cx, &g_rope_cy); }
 /* the R key: tie the friend you are holding to a rope that hangs from the spot you hold him at (again: untie) */
 static void rope_key(void)
 {
+    static unsigned last_f; if (g_frame - last_f < 20 && last_f) return; last_f = g_frame;      /* (two key detectors may both see one press) */
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];
         if (!p->alive || !p->pressed || !p->dragging || p->cg == 1) continue;
@@ -3601,6 +3604,9 @@ static void handle_cmd(Pet *p, int cmd)
         break;
     case IDM_EDGE:
         if (on_ground(p)) { end_inter(p); if (!(p->plat && try_edge(p))) say(p, pick(CHARS[p->who].stare), 60); }
+        break;
+    case IDM_CLIMB_UP: case IDM_CLIMB_DOWN:
+        if (on_ground(p)) { end_inter(p); if (!try_climb_wall(p, cmd == IDM_CLIMB_UP ? 1 : 2)) say(p, pick(CHARS[p->who].stare), 60); }
         break;
     case IDM_HEAD:
         p->set = p->set == SET_CLOCK ? SET_TEEN : SET_CLOCK;
