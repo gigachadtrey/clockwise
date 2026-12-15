@@ -2130,6 +2130,7 @@ static void drag_frame(Pet *p)
     double spd = hypot(b0->vx, b0->vy), spin = fabs(b0->w);
     if (g_debug && getenv("CLOCKWISE_DEBUG_STILL") && g_frame % 30 == 0) fprintf(stderr, "STILL f%u limbs=%d spd=%.0f spin=%.2f still=%.2f phase=%d\n", g_frame, p->limbs, spd, spin, p->still_t, p->hang_phase);
     if (!p->limbs && !(spin < 3.0 && spd < 400 && p->hang_phase == 0)) p->still_t = 0;
+    if (p->rope && !p->limbs) drag_limbs_on(p);                         /* roped: always ragdoll */
     if (!p->limbs) {
         if (!sit_body(p) && (spin > 5.0 / g_sens || spd > 1400 / g_sens)) drag_limbs_on(p);
         else if (spin < 3.0 && spd < 400) {
@@ -2143,7 +2144,8 @@ static void drag_frame(Pet *p)
     } else if (p->hang_phase == 2 || p->hang_phase == 4) {
         /* hanging by the arms / sitting on a ledge: stays put until dropped */
     } else {
-        if (spin < 3.0 && spd < 400) { p->calm_t += FRAME_DT; p->still_t += FRAME_DT; } else { p->calm_t = 0; p->still_t = 0; }
+        if (p->rope) { p->calm_t = 0; p->still_t = 0; }                                  /* on a rope he stays limp: never pulls himself up or stands */
+        else if (spin < 3.0 && spd < 400) { p->calm_t += FRAME_DT; p->still_t += FRAME_DT; } else { p->calm_t = 0; p->still_t = 0; }
         if (p->still_t > 2.2) { p->still_t = 0; hang_begin(p); }                                           /* limp and nearly still for a while: he swings up and grabs the cursor */
         else if (p->calm_t > 0.6 && p->grab_kind != 2 && p->grab_kind != 3) drag_limbs_off(p);
     }
