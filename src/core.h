@@ -2463,18 +2463,19 @@ static void climb_arrive(Pet *p)
     if (kind == 2) { p->wh_down = 1; p->wh_dur = 999; }
     else { p->wh_climb = 1; p->wh_dur = 0.4; }
 }
+static int g_cw_why, g_cw_cnt[8];
 static int try_climb_wall(Pet *p, int kind)
 {
-    if (!RAGDOLL_LIMBS || !on_ground(p) || p->st == ST_SIT || p->rb_on) return 0;
+    if (!RAGDOLL_LIMBS || !on_ground(p) || p->st == ST_SIT || p->rb_on) { g_cw_why = 1 + (!on_ground(p)) * 10 + (p->st == ST_SIT) * 100 + (p->rb_on) * 1000; return 0; }
     double hs = stand_height(p), s = p->s;
     int pick_i = -1, nc = 0; double px_ = 0;
     int pw = p->work_r - p->work_l;
     if (kind == 1) {                                                    /* from the floor: any window wall that reaches down to his hands */
-        if (p->plat) return 0;
+        if (p->plat) { g_cw_why = 3; return 0; }
         double gy = p->py - hs * 0.55;
         for (int i = 0; i < g_nhseg; i++) {
             HSeg *h = &g_hseg[i];
-            if (h->kind != 1 && h->kind != 2) continue;
+            if (h->kind != 1 && h->kind != 2) continue; g_cw_cnt[0]++;
             int x0, yt, x1, yb;
             if (!win_rect(h->win, &x0, &yt, &x1, &yb)) continue;
             if (x1 - x0 >= pw - 40) continue;                           /* maximised */
@@ -2497,7 +2498,7 @@ static int try_climb_wall(Pet *p, int kind)
             for (int i = 0; i < g_nhseg; i++) if (g_hseg[i].win == p->plat && g_hseg[i].kind == side) { if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; } break; }
         }
     }
-    if (pick_i < 0) return 0;
+    if (pick_i < 0) { g_cw_why = 2; return 0; }
     HSeg *h = &g_hseg[pick_i];
     p->climb_kind = kind; p->climb_win = h->win; p->climb_wall = h->kind == 1 ? -1 : 1; p->climb_x = px_;
     p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->run_t = 40;

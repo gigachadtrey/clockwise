@@ -706,7 +706,7 @@ EMSCRIPTEN_KEEPALIVE int cw_do(int who, int what)
 {
     if (who < 0 || who >= WHO_COUNT || !g_pets[who].alive) return -1;
     Pet *p = &g_pets[who];
-    if (what == 1 || what == 2) return try_climb_wall(p, what);
+    if (what == 1 || what == 2) { g_cw_why = 0; g_cw_cnt[0] = 0; int r = try_climb_wall(p, what); return r ? r : -(g_cw_why * 100000 + g_cw_cnt[0]); }
     if (what == 3) { g_cg_force = 1; g_cg_next = 0; int r = try_cgrab(p); g_cg_force = 0; return r; }
     if (what == 4) { rope_attach(p, 180 * p->s); return p->rope; }
     return 0;
