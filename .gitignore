@@ -1,0 +1,9 @@
+Clockwise.app/
+Clockwise.exe
+Clockwise
+*.zip
+*.o
+.DS_Store
+AppDir/
+appimagetool*
+*.AppImage

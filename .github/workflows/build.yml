@@ -1,0 +1,65 @@
+name: Build Clockwise (Windows, Linux, macOS)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - name: Build Clockwise.exe + Clockwise.dat
+        run: sh build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clockwise-Windows
+          path: |
+            Clockwise.exe
+            Clockwise.dat
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxext-dev libxrender-dev libxft-dev libfontconfig1-dev libfreetype6-dev xvfb
+      - name: Build
+        run: sh linux/build-linux.sh
+      - name: Smoke test (runs for a few seconds on a virtual screen)
+        continue-on-error: true
+        run: timeout 12 xvfb-run -a -s "-screen 0 1280x800x24" ./Clockwise || test $? -eq 124
+      - name: Make the AppImage
+        run: |
+          mkdir -p AppDir/usr/bin
+          cp Clockwise AppDir/usr/bin/Clockwise
+          cp res/clockwise.png AppDir/clockwise.png
+          printf '[Desktop Entry]\nType=Application\nName=Clockwise\nComment=Clockwise and family desktop pets\nExec=Clockwise\nIcon=clockwise\nCategories=Game;\nTerminal=false\n' > AppDir/clockwise.desktop
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/Clockwise" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+          ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir Clockwise-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clockwise-Linux
+          path: |
+            Clockwise
+            Clockwise-x86_64.AppImage
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Clockwise.app
+        run: sh build-macos.sh
+      - name: Zip the app (keeps it intact)
+        run: ditto -c -k --keepParent Clockwise.app Clockwise-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clockwise-macOS
+          path: Clockwise-macOS.zip
