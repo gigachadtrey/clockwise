@@ -11,7 +11,8 @@
  *
  * Needs a compositor (almost every desktop has one) for smooth edges; without one the pets are drawn with
  * hard-edged shaped windows instead.
- * Not supported here (yet): the tray icon and "choose your own accessory picture".
+ * Gunshots play through paplay / pw-play / aplay; "Custom image" takes a PNG (file dialog from zenity or kdialog).
+ * Not supported here (yet): the tray icon (use the right-click menu on a pet).
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -19,6 +20,7 @@
 #include <time.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 typedef unsigned long Window;          /* the X11 type too: other apps' windows and ours */
 #define CW_CURSOR_GRAB 1
 #include "core.h"                      /* before the X headers: they #define names such as None and Status */
@@ -529,9 +531,202 @@ static void gore_tick(int refreshed)
     }
 }
 
-/* no sound files and no sound library: gunshots are silent on Linux, and custom accessory pictures are not supported */
-static void plat_shot_sound(int weapon) { (void)weapon; }
-static uint32_t *plat_load_image(const wchar_t *path, int *w, int *h) { (void)path; (void)w; (void)h; return NULL; }
+/* ------------------------------------------------------------------ gunshots: made up on the spot, played through paplay / pw-play / aplay */
+#include <signal.h>
+#include <sys/wait.h>
+static char g_snd_path[GUN_COUNT][160];
+static void put16(unsigned char *b, int v) { b[0] = (unsigned char)v; b[1] = (unsigned char)(v >> 8); }
+static void put32(unsigned char *b, uint32_t v) { b[0] = (unsigned char)v; b[1] = (unsigned char)(v >> 8); b[2] = (unsigned char)(v >> 16); b[3] = (unsigned char)(v >> 24); }
+static int make_bang_file(int kind, const char *path)
+{
+    const int sr = 22050;
+    float dur = kind == GUN_SHOTGUN ? 0.6f : kind == GUN_MACHINE ? 0.12f : 0.36f;
+    float body = kind == GUN_SHOTGUN ? 7.5f : kind == GUN_MACHINE ? 34.0f : 13.0f;
+    int n = (int)(sr * dur);
+    unsigned char *buf = (unsigned char *)malloc(44 + (size_t)n * 2);
+    if (!buf) return 0;
+    memcpy(buf, "RIFF", 4); put32(buf + 4, 36 + n * 2); memcpy(buf + 8, "WAVEfmt ", 8);
+    put32(buf + 16, 16); put16(buf + 20, 1); put16(buf + 22, 1); put32(buf + 24, sr); put32(buf + 28, sr * 2);
+    put16(buf + 32, 2); put16(buf + 34, 16); memcpy(buf + 36, "data", 4); put32(buf + 40, n * 2);
+    uint32_t seed = 12345u + kind * 777u;
+    float lp = 0, lp2 = 0;
+    for (int i = 0; i < n; i++) {
+        float t = i / (float)sr;
+        seed = seed * 1664525u + 1013904223u;
+        float nz = (float)((seed >> 9) & 0xFFFF) / 32768.0f - 1.0f;
+        lp += (nz - lp) * 0.12f; lp2 += (lp - lp2) * 0.05f;
+        float crack = nz * expf(-t * 140.0f);
+        float boom = lp * expf(-t * body) * 1.6f + lp2 * expf(-t * body * 0.6f) * 3.0f;
+        float thump = sinf(6.2832f * 58.0f * t) * expf(-t * 22.0f) * (kind == GUN_SHOTGUN ? 0.9f : 0.6f);
+        float v = tanhf((0.7f * crack + boom + thump) * 1.4f) * 0.8f;
+        if (i < 22) v *= i / 22.0f;
+        if (i > n - 200) v *= (n - i) / 200.0f;
+        put16(buf + 44 + i * 2, (int)(v * 32000));
+    }
+    FILE *f = fopen(path, "wb"); int ok = 0;
+    if (f) { ok = fwrite(buf, 1, 44 + (size_t)n * 2, f) == 44 + (size_t)n * 2; fclose(f); }
+    free(buf);
+    return ok;
+}
+static void sound_init(void)
+{
+    signal(SIGCHLD, SIG_IGN);                                           /* players are fire-and-forget */
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    for (int k = 0; k < GUN_COUNT; k++) {
+        snprintf(g_snd_path[k], sizeof(g_snd_path[k]), "%s/clockwise-%ld-%d.wav", (rt && *rt) ? rt : "/tmp", (long)getuid(), k);
+        if (!make_bang_file(k, g_snd_path[k])) g_snd_path[k][0] = 0;
+    }
+}
+static void sound_cleanup(void) { for (int k = 0; k < GUN_COUNT; k++) if (g_snd_path[k][0]) unlink(g_snd_path[k]); }
+static void plat_shot_sound(int weapon)
+{
+    static unsigned last;
+    if (!g_gun_sound || weapon < 0 || weapon >= GUN_COUNT || !g_snd_path[weapon][0]) return;
+    if (g_tick - last < 2) return;                                      /* the machine gun must not fork 30 players a second */
+    last = g_tick;
+    pid_t c = fork();
+    if (c != 0) return;
+    int nul = open("/dev/null", O_WRONLY);
+    if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+    execlp("paplay", "paplay", g_snd_path[weapon], (char *)NULL);
+    execlp("pw-play", "pw-play", g_snd_path[weapon], (char *)NULL);
+    execlp("aplay", "aplay", "-q", g_snd_path[weapon], (char *)NULL);
+    _exit(0);
+}
+
+/* ------------------------------------------------------------------ custom accessory pictures: PNG, decoded with the inflate we already have */
+static size_t u32be(const unsigned char *p) { return ((size_t)p[0] << 24) | ((size_t)p[1] << 16) | ((size_t)p[2] << 8) | p[3]; }
+static int paeth(int a, int b, int c) { int p = a + b - c, pa = abs(p - a), pb = abs(p - b), pc = abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+static uint32_t *decode_png(const unsigned char *d, size_t n, int *ow, int *oh)
+{
+    static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    if (n < 33 || memcmp(d, sig, 8)) return NULL;
+    size_t pos = 8, idat_n = 0, plt_n = 0;
+    unsigned w = 0, h = 0; int depth = 0, ctype = -1, interlace = 0;
+    unsigned char pal[256 * 3], trns[256]; memset(trns, 255, sizeof(trns));
+    unsigned char *z = (unsigned char *)malloc(n);
+    if (!z) return NULL;
+    while (pos + 12 <= n) {
+        size_t len = u32be(d + pos); const unsigned char *t = d + pos + 4, *c = d + pos + 8;
+        if (pos + 12 + len > n) break;
+        if (!memcmp(t, "IHDR", 4) && len >= 13) { w = (unsigned)u32be(c); h = (unsigned)u32be(c + 4); depth = c[8]; ctype = c[9]; interlace = c[12]; }
+        else if (!memcmp(t, "PLTE", 4)) { plt_n = len / 3 > 256 ? 256 : len / 3; memcpy(pal, c, plt_n * 3); }
+        else if (!memcmp(t, "tRNS", 4) && ctype == 3) memcpy(trns, c, len > 256 ? 256 : len);
+        else if (!memcmp(t, "IDAT", 4)) { memcpy(z + idat_n, c, len); idat_n += len; }
+        else if (!memcmp(t, "IEND", 4)) break;
+        pos += 12 + len;
+    }
+    int chans = ctype == 0 ? 1 : ctype == 2 ? 3 : ctype == 3 ? 1 : ctype == 4 ? 2 : ctype == 6 ? 4 : 0;
+    if (!chans || interlace || !w || !h || w > 8192 || h > 8192 || idat_n < 3 || (depth != 1 && depth != 2 && depth != 4 && depth != 8 && depth != 16)) { free(z); return NULL; }
+    size_t bpp = (size_t)(chans * depth + 7) / 8, stride = ((size_t)w * chans * depth + 7) / 8;
+    unsigned long rawlen = (unsigned long)(stride + 1) * h, slen = (unsigned long)idat_n - 2;
+    unsigned char *raw = (unsigned char *)malloc(rawlen);
+    if (!raw) { free(z); return NULL; }
+    int bad = puff(raw, &rawlen, z + 2, &slen) != 0 || rawlen != (unsigned long)(stride + 1) * h;
+    free(z);
+    if (bad) { free(raw); return NULL; }
+    for (unsigned y = 0; y < h; y++) {                                  /* undo the row filters */
+        unsigned char *r = raw + (size_t)y * (stride + 1) + 1, *up = y ? r - (stride + 1) : NULL, f = r[-1];
+        for (size_t i = 0; i < stride; i++) {
+            int a = i >= bpp ? r[i - bpp] : 0, b = up ? up[i] : 0, c = (up && i >= bpp) ? up[i - bpp] : 0;
+            r[i] = (unsigned char)(r[i] + (f == 1 ? a : f == 2 ? b : f == 3 ? (a + b) / 2 : f == 4 ? paeth(a, b, c) : 0));
+        }
+    }
+    uint32_t *out = (uint32_t *)malloc((size_t)w * h * 4);
+    if (!out) { free(raw); return NULL; }
+    int maxv = (1 << (depth > 8 ? 8 : depth)) - 1;
+    for (unsigned y = 0; y < h; y++) {
+        const unsigned char *r = raw + (size_t)y * (stride + 1) + 1;
+        for (unsigned x = 0; x < w; x++) {
+            int v[4] = { 0, 0, 0, 255 };
+            if (depth == 8 || depth == 16) { int st = depth / 8; for (int k = 0; k < chans; k++) v[k] = r[((size_t)x * chans + k) * st]; }
+            else { size_t bit = (size_t)x * depth; v[0] = (r[bit / 8] >> (8 - depth - (bit % 8))) & maxv; }
+            int R, G, B, A = 255;
+            if (ctype == 3) { int i = v[0] < (int)plt_n ? v[0] : 0; R = pal[i * 3]; G = pal[i * 3 + 1]; B = pal[i * 3 + 2]; A = trns[v[0] & 255]; }
+            else if (ctype == 0) { R = G = B = depth < 8 ? v[0] * 255 / maxv : v[0]; }
+            else if (ctype == 4) { R = G = B = v[0]; A = v[1]; }
+            else { R = v[0]; G = v[1]; B = v[2]; if (ctype == 6) A = v[3]; }
+            out[(size_t)y * w + x] = ((uint32_t)A << 24) | ((uint32_t)(R * A / 255) << 16) | ((uint32_t)(G * A / 255) << 8) | (uint32_t)(B * A / 255);
+        }
+    }
+    free(raw);
+    *ow = (int)w; *oh = (int)h;
+    return out;
+}
+static uint32_t *plat_load_image(const wchar_t *path, int *ow, int *oh)
+{
+    char pc[1024]; int k = 0;
+    for (const wchar_t *c = path; *c && k < 1000; c++) {                /* wide path -> UTF-8 */
+        unsigned u = (unsigned)*c;
+        if (u < 0x80) pc[k++] = (char)u;
+        else if (u < 0x800) { pc[k++] = (char)(0xC0 | (u >> 6)); pc[k++] = (char)(0x80 | (u & 63)); }
+        else if (u < 0x10000) { pc[k++] = (char)(0xE0 | (u >> 12)); pc[k++] = (char)(0x80 | ((u >> 6) & 63)); pc[k++] = (char)(0x80 | (u & 63)); }
+        else { pc[k++] = (char)(0xF0 | (u >> 18)); pc[k++] = (char)(0x80 | ((u >> 12) & 63)); pc[k++] = (char)(0x80 | ((u >> 6) & 63)); pc[k++] = (char)(0x80 | (u & 63)); }
+    }
+    pc[k] = 0;
+    FILE *f = fopen(pc, "rb"); if (!f) return NULL;
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    if (sz < 33 || sz > (64L << 20)) { fclose(f); return NULL; }
+    unsigned char *d = (unsigned char *)malloc((size_t)sz);
+    if (!d || fread(d, 1, (size_t)sz, f) != (size_t)sz) { free(d); fclose(f); return NULL; }
+    fclose(f);
+    int W, H; uint32_t *img = decode_png(d, (size_t)sz, &W, &H);
+    free(d);
+    if (!img) return NULL;
+    if (W > 512 || H > 512) {                                           /* longest side at most 512 px: box average */
+        double kk = 512.0 / (W > H ? W : H);
+        int dw = (int)(W * kk + 0.5), dh = (int)(H * kk + 0.5); if (dw < 1) dw = 1; if (dh < 1) dh = 1;
+        uint32_t *sm = (uint32_t *)malloc((size_t)dw * dh * 4);
+        if (!sm) { free(img); return NULL; }
+        for (int y = 0; y < dh; y++) {
+            int y0 = (int)((double)y * H / dh), y1 = (int)((double)(y + 1) * H / dh); if (y1 <= y0) y1 = y0 + 1; if (y1 > H) y1 = H;
+            for (int x = 0; x < dw; x++) {
+                int x0 = (int)((double)x * W / dw), x1 = (int)((double)(x + 1) * W / dw); if (x1 <= x0) x1 = x0 + 1; if (x1 > W) x1 = W;
+                unsigned long a = 0, r = 0, g = 0, b = 0, c = 0;
+                for (int yy = y0; yy < y1; yy++) for (int xx = x0; xx < x1; xx++) { uint32_t q = img[(size_t)yy * W + xx]; a += q >> 24; r += (q >> 16) & 255; g += (q >> 8) & 255; b += q & 255; c++; }
+                sm[(size_t)y * dw + x] = ((uint32_t)(a / c) << 24) | ((uint32_t)(r / c) << 16) | ((uint32_t)(g / c) << 8) | (uint32_t)(b / c);
+            }
+        }
+        free(img); img = sm; W = dw; H = dh;
+    }
+    *ow = W; *oh = H;
+    return img;
+}
+/* a file dialog from zenity or kdialog (whichever is installed); returns 1 and fills path (UTF-8) if a file was picked */
+static int run_picker(const char *cmd, char *out, int cap)
+{
+    FILE *f = popen(cmd, "r");
+    if (!f) return 0;
+    out[0] = 0;
+    if (!fgets(out, cap, f)) out[0] = 0;
+    int rc = pclose(f);
+    size_t n = strlen(out); while (n && (out[n - 1] == '\n' || out[n - 1] == '\r')) out[--n] = 0;
+    return rc == 0 && n > 0;
+}
+static void choose_custom_image(Pet *p)
+{
+    char path[1024];
+    int got = 0, have_tool = 0;
+    if (system("command -v zenity >/dev/null 2>&1") == 0) {
+        have_tool = 1;
+        got = run_picker("zenity --file-selection --title='Pick an accessory picture (PNG, transparent background looks best)' --file-filter='PNG pictures | *.png *.PNG' 2>/dev/null", path, sizeof(path));
+    } else if (system("command -v kdialog >/dev/null 2>&1") == 0) {
+        have_tool = 1;
+        got = run_picker("kdialog --title 'Pick an accessory picture (PNG)' --getopenfilename \"$HOME\" '*.png|PNG pictures' 2>/dev/null", path, sizeof(path));
+    }
+    if (!have_tool) { say(p, L"i need zenity or kdialog installed to pick a picture", 90); return; }
+    if (!got || !p->alive) return;
+    wchar_t wp[300]; int k = 0;
+    for (const unsigned char *c = (const unsigned char *)path; *c && k < 258;) {          /* UTF-8 -> wide */
+        unsigned u = *c++;
+        if (u >= 0xF0 && c[0] && c[1] && c[2]) { u = ((u & 7) << 18) | ((c[0] & 63) << 12) | ((c[1] & 63) << 6) | (c[2] & 63); c += 3; }
+        else if (u >= 0xE0 && c[0] && c[1]) { u = ((u & 15) << 12) | ((c[0] & 63) << 6) | (c[1] & 63); c += 2; }
+        else if (u >= 0xC0 && c[0]) { u = ((u & 31) << 6) | (c[0] & 63); c += 1; }
+        wp[k++] = (wchar_t)u;
+    }
+    wp[k] = 0;
+    if (!custom_set(p, wp)) say(p, L"i can only open PNG pictures here, sorry", 90);
+}
 
 /* ------------------------------------------------------------------ the right-click menu (drawn by us) */
 typedef struct Menu Menu;
@@ -587,6 +782,21 @@ static Menu *accessories_menu(Pet *p)
             if (cw_acc[i].slot == sl) ITEM(am, cw_acc[i].name, IDM_ACC + i, p->acc[sl] == i);
     }
     SEP(am);
+    Menu *cm = mnew();
+    ITEM(cm, p->cimg ? L"Choose a different image..." : L"Choose an image (PNG)...", IDM_CUSTOM_LOAD, 0);
+    if (p->cimg) {
+        SEP(cm);
+        ITEM(cm, L"Wear it on the head", IDM_CSLOT + SLOT_HEAD, p->cworn && p->cslot == SLOT_HEAD);
+        ITEM(cm, L"Wear it on the face", IDM_CSLOT + SLOT_FACE, p->cworn && p->cslot == SLOT_FACE);
+        ITEM(cm, L"Wear it on the neck", IDM_CSLOT + SLOT_NECK, p->cworn && p->cslot == SLOT_NECK);
+        SEP(cm);
+        ITEM(cm, L"Small", IDM_CSIZE + 0, p->csize == 0);
+        ITEM(cm, L"Medium", IDM_CSIZE + 1, p->csize == 1);
+        ITEM(cm, L"Big", IDM_CSIZE + 2, p->csize == 2);
+        SEP(cm);
+        ITEM(cm, L"Remove custom image", IDM_CUSTOM_DEL, 0);
+    }
+    SUB(am, L"Custom image", cm);
     ITEM(am, L"Take everything off", IDM_ACC_CLEAR, 0);
     return am;
 }
@@ -766,6 +976,7 @@ static void show_menu(Pet *p)
     p = who >= 0 ? &g_pets[who] : NULL;
     if (!cmd || (p && !p->alive)) return;
     if (cmd == IDM_BRING_ALL) { for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) spawn(i, p); return; }
+    if (cmd == IDM_CUSTOM_LOAD) { if (p) choose_custom_image(p); return; }
     handle_cmd(p, cmd);
 }
 
@@ -909,6 +1120,7 @@ int main(int argc, char **argv)
     ini_load();
     read_workarea();
     core_init();
+    sound_init();
     if (ini_get(L"General", L"size", -1) < 0) g_size = SIZE_BIG;       /* Big until another size is picked */
     if (size_arg > 0) g_size = size_arg;
     refresh_plats();
@@ -926,6 +1138,7 @@ int main(int argc, char **argv)
         }
     }
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive) despawn(&g_pets[i]);
+    sound_cleanup();
     XCloseDisplay(dpy);
     return 0;
 }

@@ -1,5 +1,5 @@
 @echo off
-rem Builds Clockwise.exe + Clockwise.dat.
+rem Builds one self-contained Clockwise.exe (the art is built in).
 rem Best: MinGW-w64 gcc on your PATH, e.g. w64devkit (github.com/skeeto/w64devkit) or MSYS2.
 rem Otherwise Zig is used:  winget install zig.zig   (Windows Defender flags Zig-built exes more often).
 cd /d "%~dp0"
@@ -13,14 +13,13 @@ if not %errorlevel%==0 set ZIG=python -m ziglang
 echo MinGW gcc not found - using Zig
 %ZIG% cc -target x86_64-windows-gnu -O2 -s %FILES% res\app.rc -o Clockwise.exe %LIBS% -Wl,--subsystem,windows || goto fail
 if exist Clockwise.pdb del Clockwise.pdb
-goto dat
+goto done
 :mingw
 windres res\app.rc -O coff -o app_res.o || goto fail
 gcc -O2 -s -static-libgcc %FILES% app_res.o -o Clockwise.exe -mwindows %LIBS% || goto fail
 del app_res.o
-:dat
-copy /y res\Clockwise.dat Clockwise.dat >nul || goto fail
-echo Done: Clockwise.exe + Clockwise.dat (keep them in the same folder)
+:done
+echo Done: Clockwise.exe (the art is built in - no other files needed)
 pause
 exit /b 0
 :fail

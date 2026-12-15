@@ -15,7 +15,7 @@ Nine characters: Clockwise (with his teen head), Counterclockwise, Mina, Yottsu,
 | `src/wear.h`, `src/sprites.h` | Where accessories sit on the head/face/neck; rotated sprite drawing |
 | `src/pixels.h`, `src/puff.*` | Image helpers (RLE, resizing, bubble shape) and Mark Adler's inflate |
 | `src/frames.h`, `src/frames_data.c`, `src/frames_z.c` | **Generated** by `art/export.py`: every frame, the six ragdoll layers per pose, joints, accessories. `frames_z.c` is the big compressed art, built into the test (and future Linux) builds |
-| `res/Clockwise.dat` | **Generated** by `art/export.py` too: the same compressed art, which the Windows exe reads at start instead of carrying it inside |
+| `res/Clockwise.dat` | **Generated** by `art/export.py` too: the same compressed art, which `res/app.rc` embeds into the exe as resource 100 (an old `Clockwise.dat` next to the exe is still accepted as a fallback) |
 | `art/render.py`, `art/poses.py` | The vector rig and the pose library |
 | `art/newchars.py` | Brandon, Gabrielle, Cici, Elia, No Name: clothes, bodies, heads |
 | `art/accessories.py` | The built-in accessories and how each head fits them |
@@ -26,12 +26,12 @@ Nine characters: Clockwise (with his teen head), Counterclockwise, Mina, Yottsu,
 
 ## Build the exe
 
-You get two files, **Clockwise.exe** and **Clockwise.dat**; they have to stay in the same folder.
+You get one file, **Clockwise.exe**. The art is built into it (as a resource), so nothing else has to sit next to it.
 
 - Windows: double-click `build.bat`. It uses MinGW-w64 `gcc` if it's on your PATH (e.g. [w64devkit](https://github.com/skeeto/w64devkit) or MSYS2), otherwise Zig (`winget install zig.zig`).
 - Linux/macOS: `./build.sh` cross-compiles the same files (`sudo apt install gcc-mingw-w64-x86-64`, or `brew install mingw-w64`).
 
-Why two files and MinGW: Windows Defender's guessing scanner flagged an earlier single 11 MB exe (a small program carrying a big packed blob looks like malware hiding a payload) built with Zig. Keeping the art in `Clockwise.dat`, linking every Windows library normally, and building with MinGW keeps the exe looking like the ordinary program it is.
+Note on a single exe: an earlier single-file build was flagged by Windows Defender's guessing scanner (a small program carrying a big packed blob looks like malware hiding a payload) when built with Zig. The art now goes in as a normal Windows resource and the build uses MinGW, which helps, but if Defender complains, tell it the file is yours. Original note, kept for history: Windows Defender's guessing scanner flagged an earlier single 11 MB exe (a small program carrying a big packed blob looks like malware hiding a payload) built with Zig. Keeping the art in `Clockwise.dat`, linking every Windows library normally, and building with MinGW keeps the exe looking like the ordinary program it is.
 
 ## Change the art
 

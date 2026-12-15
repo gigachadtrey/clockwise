@@ -34,17 +34,17 @@ Settings live in `defaults read com.clockwise.desktop-pets`. To start over: `def
 
 ## Windows
 
-You need `Clockwise.exe` **and** `Clockwise.dat` in the same folder.
+You only need `Clockwise.exe` (the art is built into it now).
 
 * **Easiest:** build on any Linux/macOS machine (or WSL) with MinGW-w64:
 
       # Debian/Ubuntu: sudo apt install gcc-mingw-w64-x86-64      macOS: brew install mingw-w64
-      sh build.sh        # -> Clockwise.exe + Clockwise.dat
+      sh build.sh        # -> Clockwise.exe (self-contained)
 
   (`build.sh` falls back to Zig if MinGW is missing, but Windows Defender flags Zig-built exes more often.)
 * On Windows itself: `build.bat` (see its header for the toolchain it expects).
 
-Then close the running Clockwise (tray icon > right-click > *Bye everyone (exit)*), copy the new `Clockwise.exe` and `Clockwise.dat`
+Then close the running Clockwise (tray icon > right-click > *Bye everyone (exit)*), copy the new `Clockwise.exe`
 over the old ones, and start it. Settings stay in `%APPDATA%\ClockwiseFamily\settings.ini`.
 
 What changed in `src/main.c` for Windows: it defines `CW_CURSOR_GRAB`, provides `cursor_warp` (SetCursorPos) and `mouse_buttons`
@@ -93,7 +93,7 @@ to X11 programs). A compositor is needed for the soft blood layer; without one p
    If the pushed folder is a few hundred MB that is fine; the biggest single file is under 100 MB.
 2. Open the repository's **Actions** tab. The build starts by itself on every push (or press *Run workflow*).
 3. When it finishes (about 3-5 minutes), open the run and download the artifacts at the bottom:
-   `Clockwise-Windows` (Clockwise.exe + Clockwise.dat: keep them together), `Clockwise-Linux` (Clockwise), `Clockwise-macOS` (zipped app).
+   `Clockwise-Windows` (a single Clockwise.exe), `Clockwise-Linux` (Clockwise), `Clockwise-macOS` (zipped app).
 4. The Linux job also starts the program on a virtual screen for a few seconds as a smoke test. A red cross on a job means the build
    failed: open it and read the log; that is the quickest way to find a typo in the Windows or Linux code, which could not be compiled before.
 * `src/frames.h` also has `SET_MAXI` (hand-added). Art: `tools/maxi_render.m` -> `src/maxi_data.h`.

@@ -21,7 +21,7 @@ typedef HWND Window;
 
 #define WM_TRAY (WM_APP + 1)
 
-/* ------------------------------------------------------------------ the art: Clockwise.dat next to the exe */
+/* ------------------------------------------------------------------ the art: built into the exe (resource 100) */
 const unsigned char *cw_z;
 static uint32_t crc32_of(const unsigned char *d, size_t n)
 {
@@ -31,8 +31,25 @@ static uint32_t crc32_of(const unsigned char *d, size_t n)
     for (size_t i = 0; i < n; i++) c = t[(c ^ d[i]) & 255] ^ (c >> 8);
     return c ^ 0xFFFFFFFFu;
 }
+/* validates a "CWDAT1" blob (16-byte header + deflate data) and points cw_z at the data */
+static int adopt_art(const unsigned char *d, size_t n, int copy)
+{
+    if (n < 16 || memcmp(d, "CWDAT1", 6)) return 0;
+    uint32_t len, crc; memcpy(&len, d + 8, 4); memcpy(&crc, d + 12, 4);
+    if (len != CW_Z_LEN || crc != CW_Z_CRC || n < 16 + (size_t)len || crc32_of(d + 16, len) != crc) return 0;
+    if (copy) { unsigned char *b = (unsigned char *)malloc(len); if (!b) return 0; memcpy(b, d + 16, len); cw_z = b; }
+    else cw_z = d + 16;
+    return 1;
+}
 static int load_art(void)
 {
+    /* 1: the art is built into the exe as resource 100 (RCDATA) - the normal case */
+    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(100), RT_RCDATA);
+    if (r) {
+        HGLOBAL g = LoadResource(NULL, r); DWORD sz = SizeofResource(NULL, r);
+        if (g && adopt_art((const unsigned char *)LockResource(g), sz, 0)) return 1;
+    }
+    /* 2: otherwise a Clockwise.dat next to the exe (older builds) */
     wchar_t path[MAX_PATH + 32];
     DWORD n = GetModuleFileNameW(NULL, path, MAX_PATH);
     if (!n || n >= MAX_PATH) return 0;
@@ -40,13 +57,9 @@ static int load_art(void)
     wcscpy(slash ? slash + 1 : path, L"Clockwise.dat");
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return 0;
-    unsigned char hdr[16]; DWORD got = 0; int ok = 0;
-    if (ReadFile(f, hdr, 16, &got, NULL) && got == 16 && !memcmp(hdr, "CWDAT1", 6)) {
-        uint32_t len, crc; memcpy(&len, hdr + 8, 4); memcpy(&crc, hdr + 12, 4);
-        unsigned char *buf = len == CW_Z_LEN && crc == CW_Z_CRC ? (unsigned char *)malloc(len) : NULL;
-        if (buf && ReadFile(f, buf, len, &got, NULL) && got == len && crc32_of(buf, len) == crc) { cw_z = buf; ok = 1; }
-        else free(buf);
-    }
+    DWORD sz = GetFileSize(f, NULL), got = 0; int ok = 0;
+    unsigned char *buf = sz != INVALID_FILE_SIZE && sz < (64u << 20) ? (unsigned char *)malloc(sz) : NULL;
+    if (buf && ReadFile(f, buf, sz, &got, NULL) && got == sz && adopt_art(buf, sz, 0)) ok = 1; else free(buf);
     CloseHandle(f);
     return ok;
 }
@@ -811,8 +824,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show)
     tray_add();
 
     if (!load_art()) {
-        MessageBoxW(NULL, L"Clockwise.dat is missing or damaged.\n\nUnzip the whole Clockwise folder first, then run Clockwise.exe from that folder "
-                          L"(Clockwise.dat has to sit next to Clockwise.exe).", L"Clockwise & family", MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(NULL, L"The built-in art is missing or damaged. Please download Clockwise.exe again.", L"Clockwise & family", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
     core_init();

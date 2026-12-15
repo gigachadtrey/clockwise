@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Windows version (Clockwise.exe + Clockwise.dat) from Linux/macOS.
+# Builds the Windows version (one self-contained Clockwise.exe) from Linux/macOS.
 # Uses MinGW-w64 (Debian/Ubuntu: sudo apt install gcc-mingw-w64-x86-64, macOS: brew install mingw-w64).
 # Falls back to Zig (pip install ziglang), but Windows Defender is more likely to flag Zig-built exes.
 set -e
@@ -18,5 +18,4 @@ else
     -o Clockwise.exe $LIBS -Wl,--subsystem,windows
   rm -f Clockwise.pdb
 fi
-cp res/Clockwise.dat Clockwise.dat       # the art (made by art/export.py)
-echo "Done: Clockwise.exe + Clockwise.dat (keep them in the same folder)"
+echo "Done: Clockwise.exe  (the art is built in - no other files needed)"
