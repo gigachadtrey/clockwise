@@ -2176,7 +2176,7 @@ static void drag_frame(Pet *p)
     if (p->hang_phase == 1) { p->pin.freq = 9; p->pin.zeta = 0.8; p->pin.max_f = 1e9; }      /* pulling himself up: a soft reach, not an instant snap */
     else if (p->hang_phase == 2 || p->hang_phase == 4) { p->pin.freq = 28; p->pin.zeta = 1.0; p->pin.max_f = 1e9; }
     else { p->pin.freq = 40; p->pin.zeta = 1.0; }
-    if (p->rope) p->pin.max_f = (p->rope_slack && !p->pressed) ? 0 : 1e9;                 /* slack rope: no pull at all, the end is free; taut: it holds */
+    if (p->rope) p->pin.max_f = !p->pressed ? 0 : 1e9;                   /* on a rope he is never pulled by a spring: the rope constraint below only stops him getting farther away */                 /* slack rope: no pull at all, the end is free; taut: it holds */
     RBSurf sf[8]; int ns = world_surfaces(p, sf);
     RBWorld w = g_world; w.air_ang = 0.9; w.air_lin = 0.4;
     /* while swung by hand the screen edges are slick and springy: a flailing arm or foot glances off the
@@ -2205,6 +2205,20 @@ static void drag_frame(Pet *p)
         if (mny + dy < p->work_t) dy = p->work_t - mny;
         for (int i = 0; i < p->nrb; i++) { p->rb[i].x += dx; p->rb[i].y += dy; rb_update_world(&p->rb[i]); }
     }
+#ifdef CW_ROPE
+    if (p->rope && !p->pressed && p->st == ST_DRAG) {                  /* the rope: a distance limit from the cursor to his hold point */
+        double ax, ay; rope_anchor(p, &ax, &ay);
+        double dx = ax - p->rope_cx, dy = ay - p->rope_cy, d = hypot(dx, dy);
+        if (d > p->rope_len && d > 1e-6) {
+            double nx = dx / d, ny = dy / d, over = d - p->rope_len;
+            for (int i = 0; i < p->nrb; i++) { p->rb[i].x -= nx * over; p->rb[i].y -= ny * over; rb_update_world(&p->rb[i]); }
+            RBody *pb = &p->rb[p->pin.body];
+            double rx = ax - nx * over - pb->x, ry = ay - ny * over - pb->y;
+            double vax = pb->vx - pb->w * ry, vay = pb->vy + pb->w * rx, vn = vax * nx + vay * ny;
+            if (vn > 0) for (int i = 0; i < p->nrb; i++) { p->rb[i].vx -= nx * vn; p->rb[i].vy -= ny * vn; }     /* no more outward speed: he swings round instead */
+        }
+    }
+#endif
     rb_sync_pet(p);
     p->frame = p->limbs ? F_DANGLE2 : p->rb_frame;
     /* swing detection: whip him around fast enough and the limbs let go */
