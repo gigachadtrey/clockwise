@@ -221,7 +221,9 @@ Module.cw = (function () {
 
   /* ---------- lifecycle ---------- */
   function resize() {
-    dpr = window.devicePixelRatio || 1;
+    /* the engine draws every friend at full size in memory: on a 2x screen that is 4x the pixels and memory, so by default we render at CSS-pixel size
+       and let the browser scale the canvas up. Set window.CLOCKWISE_RENDER_SCALE = 2 before loading for sharper (but heavier) pets. */
+    dpr = Math.min(window.devicePixelRatio || 1, window.CLOCKWISE_RENDER_SCALE || 1);
     vw = Math.round(window.innerWidth * dpr); vh = Math.round(window.innerHeight * dpr);
     if (cv) { cv.width = vw; cv.height = vh; cv.style.width = window.innerWidth + 'px'; cv.style.height = window.innerHeight + 'px'; }
     M._cw_resize(vw, vh, dpr);

@@ -528,11 +528,16 @@ static void show_menu(Pet *p, int x, int y)
     menu_json(m, &q, json + sizeof(json) - 8);
     js_menu(json, x, y, p->who);
 }
+static int g_bq[WHO_COUNT], g_bq_n, g_bq_anchor, g_bq_t;              /* friends still waiting to be brought out */
 EMSCRIPTEN_KEEPALIVE void cw_menu_cmd(int who, int cmd)
 {
     Pet *p = who >= 0 && who < WHO_COUNT ? &g_pets[who] : NULL;
     if (!cmd || (p && !p->alive)) return;
-    if (cmd == IDM_BRING_ALL) { for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) spawn(i, p); return; }
+    if (cmd == IDM_BRING_ALL) {                                         /* one every few frames: unpacking a friend's art takes a moment */
+        g_bq_n = 0; g_bq_anchor = who;
+        for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) g_bq[g_bq_n++] = i;
+        return;
+    }
     if (cmd == IDM_CUSTOM_LOAD) { if (p) js_pick_image(who); return; }
     handle_cmd(p, cmd);
 }
@@ -623,6 +628,12 @@ EMSCRIPTEN_KEEPALIVE void cw_frame(double now)
     static int busy;
     if (busy || g_quit) return;
     busy = 1;
+    if (g_bq_n && ++g_bq_t >= 8) {
+        g_bq_t = 0;
+        int who = g_bq[0]; memmove(g_bq, g_bq + 1, (size_t)(--g_bq_n) * sizeof(int));
+        Pet *near_p = g_bq_anchor >= 0 && g_bq_anchor < WHO_COUNT && g_pets[g_bq_anchor].alive ? &g_pets[g_bq_anchor] : NULL;
+        if (!g_pets[who].alive) spawn(who, near_p);
+    }
     poll_pointer();
     int guard = 0;
     while (now >= g_next && guard++ < 4 && !g_quit) {
