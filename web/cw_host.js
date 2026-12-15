@@ -256,7 +256,7 @@ Module.cw = (function () {
     on(window, 'blur', function () { M._cw_pointer(-100000, -100000, 0); });
     on(window, 'contextmenu', onCtx, true);
     on(window, 'keydown', function (e) { if (e.key === 'Escape') closeMenu(); }, true);
-    on(window, 'mousedown', function (e) { if (menuEl && !e.composedPath().some(function (n) { return n === menuEl; })) closeMenu(); }, true);
+    on(window, 'mousedown', function (e) { if (menuEl && e.target !== host) closeMenu(); }, true);      /* clicks inside our shadow tree arrive retargeted to the host */
     on(cv, 'mousedown', onDown);
     on(cv, 'contextmenu', onCtx);
     M._cw_boot(vw, vh, dpr, performance.now() / 1000);

@@ -97,3 +97,10 @@ to X11 programs). A compositor is needed for the soft blood layer; without one p
 4. The Linux job also starts the program on a virtual screen for a few seconds as a smoke test. A red cross on a job means the build
    failed: open it and read the log; that is the quickest way to find a typo in the Windows or Linux code, which could not be compiled before.
 * `src/frames.h` also has `SET_MAXI` (hand-added). Art: `tools/maxi_render.m` -> `src/maxi_data.h`.
+
+
+## Web version (WebAssembly)
+
+New: `web/` builds `clockwise.js` + `clockwise.wasm`, which put the friends on top of any web page. It reuses the same engine (`src/core.h`)
+with a web front-end (`web/main_web.c` + `web/cw_host.js`). See `web/README-web.md` for using it (script tag, bookmarklet, userscript).
+To update it after changing characters or lines: push to GitHub and download the `Clockwise-Web` artifact (or `sh web/build-web.sh` with Emscripten active).
