@@ -2282,11 +2282,11 @@ static int try_cgrab(Pet *p)
     int cx, cy; pointer_pos(&cx, &cy);
     if (cx < p->mon_l + 40 || cx > p->mon_r - 40 || cy < p->work_t + 30 || cy > p->work_b) return 0;
     double s = p->s, H = stand_height(p), dx = cx - p->px;
-    if (fabs(dx) > 650 * s) return 0;
+    if (fabs(dx) > 1500 * s) return 0;
     p->facing = dx < 0 ? -1 : 1;
     double floor_py = p->work_b - frame_low(p, F_STAND), fx_, want; cg_feet_for(p, cx, cy, &fx_, &want);
     double tpy = want < floor_py ? want : floor_py;
-    if (p->py - tpy > 420 * s || tpy - p->py > 900) return 0;           /* too high to reach / too far down */
+    if (p->py - tpy > 1400 * s || tpy - p->py > 900) return 0;           /* too high to reach / too far down */
 #ifdef CW_NO_CARRY                                                      /* (a browser cannot move the real pointer: swing only) */
     int swing = want + H * 0.5 < floor_py;
     if (!swing) return 0;
