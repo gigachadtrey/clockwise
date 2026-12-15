@@ -101,6 +101,7 @@ static int rnd(int a, int b) { return a + rand() % (b - a + 1); }
 static const wchar_t *pick(Lines l) { return l.v[rand() % l.n]; }
 
 /* ------------------------------------------------------------------ types */
+#define ROPE_N 14
 typedef struct { Window win; int x0, x1, y, wl, wt; } Plat;
 #define LIVE_N 12
 static struct { Window w; unsigned frame; int ok, wl, wt, pwl, pwt; } g_live[LIVE_N];   /* per-frame live window geometry */
@@ -209,6 +210,10 @@ typedef struct Pet {
     double rest_t;                           /* how long he has been lying still */
     Window wh_win; int wh_wall; double wh_dx, wh_dy, wh_t, wh_dur, wh_pause, tg_x, tg_y; int wh_dir, wh_climb, edge_pending, hop_soft; /* hanging from a window / sitting on its edge */
     Window leave_win; double leave_t;        /* window he just left: it cannot catch him for a moment */
+    int climb_kind, climb_wall; Window climb_win; double climb_x;      /* walking to a wall to climb it (1) / to a window's edge to climb down round it (2) */
+    int wh_down;                             /* on a wall: climbing DOWN to hang under the window */
+    int rope; double rope_len; int rope_init;                          /* tied to the cursor by a rope */
+    double rope_x[ROPE_N], rope_y[ROPE_N], rope_ox[ROPE_N], rope_oy[ROPE_N];
     double rd_phi0, rd_ax;                   /* get-up start angle / anchor x */
     /* bubble */
     int b_w, b_h, b_life;
@@ -1162,6 +1167,7 @@ static void set_state(Pet *p, int s, int dur)
                 g_tick, CHARS[p->who].name ? st_names[p->st] : "?", st_names[s], p->px, p->py, p->vx, p->vy,
                 p->angle, p->angvel, p->flight, p->tgt_kind, (unsigned long)(uintptr_t)p->plat);
     p->st = s; p->st_t = 0; p->st_dur = dur; p->hop = 0; p->pt = 0;
+    if (s != ST_WALK) p->climb_kind = 0;
 }
 static int on_ground(Pet *p)
 {
@@ -1190,6 +1196,7 @@ static void drop_off(Pet *p)
 
 static int try_hang(Pet *p);
 static int try_edge(Pet *p);
+static int try_climb_wall(Pet *p, int kind);
 static int hang_win_try(Pet *p);
 static int wall_grab_try(Pet *p);
 static void begin_edge_sit(Pet *p, int side);
@@ -1356,11 +1363,12 @@ static void choose_next(Pet *p)
     int r = rnd(0, 99);
     int other = pick_other(p);
 #ifdef CW_CURSOR_GRAB
-    if (rnd(0, 999) < 5 && try_cgrab(p)) return;                       /* rare: leaps at the mouse pointer */
+    if (rnd(0, 999) < 24 && try_cgrab(p)) return;                      /* now and then: leaps at the mouse pointer */
 #endif
     if (r < 24 && try_jump(p)) return;
     if (r < 31 && try_hang(p)) return;
-    if (r < 38 && p->plat && try_edge(p)) return;
+    if (r < 36 && try_climb_wall(p, p->plat ? 2 : 1)) return;           /* walk up to a wall and climb it / go over the top edge and hang underneath */
+    if (r < 40 && p->plat && try_edge(p)) return;
     if (other >= 0 && r < 34) { go_hang_out(p, other, random_interaction(p, &g_pets[other])); return; }
     if (r < 40)      { p->facing = rnd(0, 1) ? -1 : 1; p->walk_follow = 0; p->walk_to = -1; set_state(p, ST_WALK, rnd(60, 230)); }
     else if (r < 48) { p->walk_follow = 1; p->walk_to = -1; set_state(p, ST_WALK, rnd(90, 260)); }
@@ -2016,11 +2024,71 @@ static void hang_settle(Pet *p)
     }
 }
 
+#ifdef CW_ROPE
+static double stand_height(Pet *p);
+static void end_drag(Pet *p);
+/* ------------------------------------------------------------------ a rope from the cursor
+   The pet is held by the ordinary drag pin, but the pin's target is only a point on the rope's reach: while the rope is
+   slack he is free (he falls and swings), once it is taut the pin pulls him back onto a circle round the cursor, so
+   moving the mouse swings him like a weight on a string. The rope itself is just a chain drawn between the two ends. */
+static void rope_anchor(Pet *p, double *ax, double *ay)
+{
+    RBody *pb = &p->rb[p->pin.body];
+    rb_local_to_world(pb, p->pin.lx, p->pin.ly, ax, ay);
+}
+static void rope_sim(Pet *p, double cx, double cy, double ax, double ay)
+{
+    int n = ROPE_N; double seg = p->rope_len / (n - 1), dt2 = FRAME_DT * FRAME_DT * 2600.0;
+    if (!p->rope_init) {
+        for (int i = 0; i < n; i++) { double t = i / (double)(n - 1); p->rope_x[i] = p->rope_ox[i] = cx + (ax - cx) * t; p->rope_y[i] = p->rope_oy[i] = cy + (ay - cy) * t; }
+        p->rope_init = 1;
+    }
+    for (int i = 1; i < n - 1; i++) {
+        double vx = (p->rope_x[i] - p->rope_ox[i]) * 0.985, vy = (p->rope_y[i] - p->rope_oy[i]) * 0.985;
+        p->rope_ox[i] = p->rope_x[i]; p->rope_oy[i] = p->rope_y[i];
+        p->rope_x[i] += vx; p->rope_y[i] += vy + dt2;
+    }
+    for (int it = 0; it < 12; it++) {
+        p->rope_x[0] = cx; p->rope_y[0] = cy; p->rope_x[n - 1] = ax; p->rope_y[n - 1] = ay;
+        for (int i = 0; i < n - 1; i++) {
+            double dx = p->rope_x[i + 1] - p->rope_x[i], dy = p->rope_y[i + 1] - p->rope_y[i], d = hypot(dx, dy);
+            if (d < 1e-6) continue;
+            double k = (d - seg) / d * 0.5;
+            if (i > 0) { p->rope_x[i] += dx * k; p->rope_y[i] += dy * k; }
+            if (i + 1 < n - 1) { p->rope_x[i + 1] -= dx * k; p->rope_y[i + 1] -= dy * k; }
+        }
+    }
+    p->rope_x[0] = cx; p->rope_y[0] = cy; p->rope_x[n - 1] = ax; p->rope_y[n - 1] = ay;
+}
+static void rope_attach(Pet *p, double len)
+{
+    if (!p->alive || p->dead || p->rope || p->st == ST_BYE || (p->rb_on && p->st == ST_WHANG)) return;
+    if (p->dragging) return;
+    end_inter(p);
+    p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->climb_kind = 0;
+    p->down_x = (int)lround(p->px); p->down_y = (int)lround(p->py - stand_height(p) * 0.5); p->pressed = 0;
+    begin_drag(p);
+    p->cg = 0; p->rope = 1; p->rope_len = len; p->rope_init = 0;
+    if (!p->limbs) drag_limbs_on(p);
+}
+static void rope_detach(Pet *p) { if (p->alive && p->rope) { p->rope = 0; end_drag(p); } }
+#endif
+
 static void drag_frame(Pet *p)
 {
     int cx, cy;
     if (p->st == ST_WHANG || p->st == ST_EDGE) { cx = (int)lround(p->tg_x); cy = (int)lround(p->tg_y); }     /* scripted: the "cursor" is the ledge */
     else pointer_pos(&cx, &cy);
+#ifdef CW_ROPE
+    if (p->rope && p->st == ST_DRAG) {
+        double ax, ay, dx, dy, d, tx, ty;
+        rope_anchor(p, &ax, &ay);
+        dx = ax - cx; dy = ay - cy; d = hypot(dx, dy); tx = ax; ty = ay;
+        if (d > p->rope_len) { tx = cx + dx * p->rope_len / d; ty = cy + dy * p->rope_len / d; }
+        rope_sim(p, cx, cy, ax, ay);
+        cx = (int)lround(tx); cy = (int)lround(ty);                    /* the pin only ever pulls him back onto the rope's reach */
+    }
+#endif
     p->pin.tx = cx; p->pin.ty = cy;
     /* held: only the floor/dock, walls and ceiling are solid; window tops do NOT grab him
        while he is carried (he only lands on one after you let go) */
@@ -2037,7 +2105,7 @@ static void drag_frame(Pet *p)
     rb_step(p->rb, p->nrb, p->rj, p->limbs ? p->nrj : 0, sf, ns, &w, &p->pin, FRAME_DT, NULL);
     /* instant: the hold point sits exactly on the cursor (the body keeps its swing velocity),
        but never pushed through the floor/dock, walls or ceiling */
-    if (p->hang_phase == 0) {          /* (while he holds on by his hands the pin alone holds him: teleporting a swinging body pumps energy into it) */
+    if (p->hang_phase == 0 && !p->rope) {          /* (while he holds on by his hands the pin alone holds him: teleporting a swinging body pumps energy into it) */
         RBody *pb = &p->rb[p->pin.body];
         double wx, wy; rb_local_to_world(pb, p->pin.lx, p->pin.ly, &wx, &wy);
         double dx = cx - wx, dy = cy - wy;
@@ -2098,7 +2166,7 @@ static void drag_frame(Pet *p)
 
 static void end_drag(Pet *p)
 {
-    p->dragging = 0; p->cg = 0;
+    p->dragging = 0; p->cg = 0; p->rope = 0;
     if (!p->rb_on) { set_state(p, ST_FALL, 0); return; }
     RBody *b = &p->rb[0];
     /* let go: the body simply keeps the momentum it has (hand velocity + swing) -- clamped to what a hand can do */
@@ -2159,7 +2227,7 @@ static void release_scripted(Pet *p, int ragdoll)
 {
     double ax, ay, vax, vay; rb_anchor(p, &ax, &ay, &vax, &vay);
     rb_begin_body(p, F_FALL0, ax, ay, -p->rb[0].phi, vax, vay, 0);
-    p->hang_phase = 0; p->weld_on = 0; p->wh_climb = 0; p->rest_t = 0; p->leave_win = 0;
+    p->hang_phase = 0; p->weld_on = 0; p->wh_climb = 0; p->wh_down = 0; p->rest_t = 0; p->leave_win = 0;
     p->flight = FLIGHT_ANY; p->tgt_kind = TGT_NONE; p->tgt_win = 0; memset(p->dec_st, 0, sizeof p->dec_st);
     if (ragdoll) { set_state(p, ST_RAGDOLL, 0); limbs_begin(p); } else set_state(p, ST_FALL, 0);
 }
@@ -2217,12 +2285,17 @@ static int try_cgrab(Pet *p)
     double floor_py = p->work_b - frame_low(p, F_STAND), fx_, want; cg_feet_for(p, cx, cy, &fx_, &want);
     double tpy = want < floor_py ? want : floor_py;
     if (p->py - tpy > 420 * s || tpy - p->py > 900) return 0;           /* too high to reach / too far down */
+#ifdef CW_NO_CARRY                                                      /* (a browser cannot move the real pointer: swing only) */
+    int swing = want + H * 0.5 < floor_py;
+    if (!swing) return 0;
+#else
     int swing = want + H * 0.5 < floor_py && (g_cg_force ? g_cg_force == 1 : rnd(0, 99) < 55);           /* room to hang below the pointer */
+#endif
     p->facing = dx < 0 ? -1 : 1;
     p->cg = 2; p->cg_mode = swing ? 1 : 2; p->cg_ph = 0; p->cg_t = 0; p->cg_rev = 0;
     p->cg_lx = cx; p->cg_ly = cy; p->cg_dir[0] = p->cg_dir[1] = 0; p->cg_rt = 0;
     p->cg_dur = 0.5 + fabs(dx) / 1800.0;                                /* flight time */
-    g_cg_next = g_tick + (unsigned)(rnd(200, 420) * TPS);              /* next one a few minutes later at the earliest */
+    g_cg_next = g_tick + (unsigned)(rnd(30, 80) * TPS);               /* the next one half a minute or more later */
     p->walk_follow = 0; p->walk_to = -1; p->pending = 0;
     set_state(p, ST_CARRY, 0);
     p->frame = F_LAND;
@@ -2232,7 +2305,7 @@ static int try_cgrab(Pet *p)
 static void cg_done(Pet *p, int lost)
 {
     p->cg = 0;
-    g_cg_next = g_tick + (unsigned)(rnd(200, 420) * TPS);
+    g_cg_next = g_tick + (unsigned)(rnd(30, 80) * TPS);
     if (lost) {                                                         /* shaken off: he chases the pointer, annoyed */
         say(p, CG_SAY(CG_LOST), 90);
         p->walk_follow = 1; p->walk_to = -1; p->run_t = 70;
@@ -2250,9 +2323,10 @@ static void cg_swing(Pet *p)
     if (p->pressed) return;                                             /* the user has hold of him */
     int cx, cy; pointer_pos(&cx, &cy);
     int lost = cg_shake(p, cx, cy);
-    if (lost || p->cg_t > p->cg_dur) {                                  /* shaken off (he is flung) or he just lets go */
+    RBody *sb = &p->rb[0]; double sspd = hypot(sb->vx, sb->vy);
+    if (lost || (p->cg_t > p->cg_dur && (sspd > 380 || p->cg_t > p->cg_dur + 3.0))) {   /* shaken off (he is flung), or he lets go at the fast part of the swing: flies off */
         end_drag(p);
-        g_cg_next = g_tick + (unsigned)(rnd(200, 420) * TPS);
+        g_cg_next = g_tick + (unsigned)(rnd(30, 80) * TPS);
         say(p, lost ? CG_SAY(CG_LOST) : CG_SAY(CG_LET), 90);
     }
 }
@@ -2361,7 +2435,7 @@ static int scripted_grab(Pet *p, Window w, int wall, double gx, double gy)
     p->tg_x = gx; p->tg_y = gy;
     hang_begin(p);
     if (p->hang_phase != 1) return 0;
-    p->wh_win = w; p->wh_wall = wall;
+    p->wh_win = w; p->wh_wall = wall; p->wh_down = 0;
     p->wh_dx = clampd(gx - x0, 24 * p->s, (x1 - x0) - 24 * p->s);
     p->wh_dy = gy - yt;
     p->wh_t = 0; p->wh_dur = wall ? rnd(2, 4) : rnd(5, 11); p->wh_dir = rnd(0, 1) ? 1 : -1; p->wh_pause = 0; p->wh_climb = 0;
@@ -2372,6 +2446,64 @@ static int scripted_grab(Pet *p, Window w, int wall, double gx, double gy)
     return 1;
 }
 static int climb_room(Pet *p, int yt) { return yt - p->work_t > stand_height(p) * 0.95; }
+
+/* at the foot of a wall (kind 1: he climbs it) or at the edge of the window he stands on (kind 2: he climbs down
+   its wall and round the corner to hang from its underside) */
+static void climb_arrive(Pet *p)
+{
+    int kind = p->climb_kind, wall = p->climb_wall; Window w = p->climb_win;
+    p->climb_kind = 0;
+    int x0, yt, x1, yb;
+    if (!win_rect(w, &x0, &yt, &x1, &yb)) { set_state(p, ST_STAND, 40); return; }
+    double wx = wall < 0 ? x0 : x1, gy = kind == 2 ? yt + 34 * p->s : p->py - stand_height(p) * 0.55;
+    p->facing = wall < 0 ? 1 : -1;
+    if (!scripted_grab(p, w, wall, wx, gy)) { set_state(p, ST_STAND, 40); return; }
+    if (kind == 2) { p->wh_down = 1; p->wh_dur = 999; }
+    else { p->wh_climb = 1; p->wh_dur = 0.4; }
+}
+static int try_climb_wall(Pet *p, int kind)
+{
+    if (!RAGDOLL_LIMBS || !on_ground(p) || p->st == ST_SIT || p->rb_on) return 0;
+    double hs = stand_height(p), s = p->s;
+    int pick_i = -1, nc = 0; double px_ = 0;
+    int pw = p->work_r - p->work_l;
+    if (kind == 1) {                                                    /* from the floor: any window wall that reaches down to his hands */
+        if (p->plat) return 0;
+        double gy = p->py - hs * 0.55;
+        for (int i = 0; i < g_nhseg; i++) {
+            HSeg *h = &g_hseg[i];
+            if (h->kind != 1 && h->kind != 2) continue;
+            int x0, yt, x1, yb;
+            if (!win_rect(h->win, &x0, &yt, &x1, &yb)) continue;
+            if (x1 - x0 >= pw - 40) continue;                           /* maximised */
+            double wx = h->kind == 1 ? x0 : x1, sx = wx + (h->kind == 1 ? -26 : 26) * s;
+            if (gy < h->a + 10 * s || gy > h->b - 10 * s || !climb_room(p, yt)) continue;
+            if (wx < p->work_l + 60 * s || wx > p->work_r - 60 * s || sx < p->work_l + 30 || sx > p->work_r - 30) continue;
+            if (fabs(sx - p->px) > 520 * s) continue;
+            if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; }
+        }
+    } else {                                                            /* from the top of a window: down its wall, round to the underside */
+        if (!p->plat) return 0;
+        int x0, yt, x1, yb;
+        if (!win_rect(p->plat, &x0, &yt, &x1, &yb)) return 0;
+        if (x1 - x0 >= pw - 40 || yb - yt < 130 * s || yb + hs * 1.1 > p->work_b - 12) return 0;
+        for (int side = 1; side <= 2; side++) {
+            double wx = side == 1 ? x0 : x1, sx = wx + (side == 1 ? 18 : -18) * s;
+            if (sx < p->plat_x0 + 4 || sx > p->plat_x1 - 4) continue;
+            if (!hseg_at(p->plat, side, yt + 40 * s, 0) || !hseg_at(p->plat, 0, side == 1 ? x0 + 30 * s : x1 - 30 * s, 10)) continue;
+            if (fabs(sx - p->px) > 420 * s) continue;
+            for (int i = 0; i < g_nhseg; i++) if (g_hseg[i].win == p->plat && g_hseg[i].kind == side) { if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; } break; }
+        }
+    }
+    if (pick_i < 0) return 0;
+    HSeg *h = &g_hseg[pick_i];
+    p->climb_kind = kind; p->climb_win = h->win; p->climb_wall = h->kind == 1 ? -1 : 1; p->climb_x = px_;
+    p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->run_t = 40;
+    p->facing = px_ < p->px ? -1 : 1;
+    set_state(p, ST_WALK, 500);
+    p->climb_kind = kind;                                               /* (set_state clears it for other states) */
+    return 1;
+}
 
 /* jump up and grab the underside of a window (monkey bars) */
 static int try_hang(Pet *p)
@@ -2460,7 +2592,16 @@ static void whang_frame(Pet *p)
         if (getenv("CLOCKWISE_DEBUG_HANG") && (g_frame % 30) == 0) fprintf(stderr, "[hang] t=%.1f wall=%d climb=%d tg=(%.0f,%.0f) torso=(%.0f,%.0f)\n", p->wh_t, p->wh_wall, p->wh_climb, p->tg_x, p->tg_y, p->rb[p->bidx[L_TORSO]].x, p->rb[p->bidx[L_TORSO]].y);
         if (p->wh_wall) {                                            /* on a wall: climb to the top and over it */
             p->tg_x = p->wh_wall < 0 ? x0 : x1;
-            if (p->wh_t > p->wh_dur) {
+            if (p->wh_down) {                                        /* down the wall, then round the corner onto the underside */
+                p->wh_dy += 85 * p->s * dt;
+                if (p->wh_dy >= (yb - yt) - 14 * p->s) {
+                    int wl = p->wh_wall;
+                    p->wh_wall = 0; p->wh_down = 0; p->wh_t = 0; p->wh_dur = rnd(5, 11); p->wh_pause = 0.6;
+                    p->wh_dx = wl < 0 ? 28 * p->s : (x1 - x0) - 28 * p->s; p->wh_dir = wl < 0 ? 1 : -1;
+                    p->tg_x = x0 + p->wh_dx; p->tg_y = yb;
+                    drag_frame(p); return;
+                }
+            } else if (p->wh_t > p->wh_dur) {
                 if (!p->wh_climb) { if (climb_room(p, yt) && rnd(0, 99) < 75) p->wh_climb = 1; else { release_scripted(p, 0); return; } }
                 p->wh_dy -= 110 * p->s * dt;
             }
@@ -2706,6 +2847,7 @@ static void step(Pet *p)
     case ST_WALK: {
         double tx = 0; int target = 0;
         if (p->walk_follow) { int cx, cy; pointer_pos(&cx, &cy); tx = cx; target = 1; }
+        else if (p->climb_kind) { tx = p->climb_x; target = 3; if (fabs(tx - p->px) < 8 * p->s) { climb_arrive(p); break; } }
         else if (p->walk_to >= 0) {
             Pet *o = &g_pets[p->walk_to];
             int body = o->alive && o->dead && o->rb_on;
@@ -2717,7 +2859,7 @@ static void step(Pet *p)
         if (target) {
             tx = clampd(tx, left, right);
             double dx = tx - p->px;
-            if (fabs(dx) < (target == 1 ? 34 : 6) * p->s) {
+            if (target != 3 && fabs(dx) < (target == 1 ? 34 : 6) * p->s) {
                 if (target == 2) {
                     Pet *o = &g_pets[p->walk_to];
                     int it = p->pending ? p->pending : IT_WAVE;
@@ -2741,7 +2883,7 @@ static void step(Pet *p)
         if (p->px <= left || p->px >= right) {
             int at_edge = (p->px <= left && edge_l) || (p->px >= right && edge_r);
             p->px = clampd(p->px, left, right);
-            if (target) { p->walk_follow = 0; p->walk_to = -1; p->pending = 0; set_state(p, ST_STAND, 50); p->frame = F_STAND; break; }
+            if (target) { p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->climb_kind = 0; set_state(p, ST_STAND, 50); p->frame = F_STAND; break; }
             if (at_edge) {
                 int r = rnd(0, 99);
                 if (p->edge_pending) { p->edge_pending = 0; begin_edge_sit(p, p->px <= left + 1 ? -1 : 1); break; }
@@ -2756,7 +2898,7 @@ static void step(Pet *p)
             }
             p->facing = p->px <= (left + right) / 2 ? 1 : -1;
         }
-        if (p->st_t >= p->st_dur) { p->walk_follow = 0; p->walk_to = -1; p->edge_pending = 0; set_state(p, ST_STAND, rnd(30, 90)); }
+        if (p->st_t >= p->st_dur) { p->walk_follow = 0; p->walk_to = -1; p->edge_pending = 0; p->climb_kind = 0; set_state(p, ST_STAND, rnd(30, 90)); }
         break;
     }
 
@@ -3384,7 +3526,7 @@ static void core_init(void)
     g_gun_sound = ini_get(L"Gun", L"sound", 1) != 0;
 #ifdef CW_CURSOR_GRAB
     g_cgrab = ini_get(L"General", L"cursor_grab", 1) != 0;
-    g_cg_next = (unsigned)(50 * TPS);                                  /* not in the first minute */
+    g_cg_next = (unsigned)(12 * TPS);                                  /* not in the first few seconds */
 #endif
 }
 

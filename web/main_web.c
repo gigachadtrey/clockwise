@@ -13,6 +13,9 @@
 #include <stdio.h>
 #include <emscripten.h>
 typedef unsigned long Window;
+#define CW_CURSOR_GRAB 1      /* friends may leap onto the pointer and swing from it ... */
+#define CW_NO_CARRY 1         /* ... but a page cannot move the real pointer, so they never run off with it */
+#define CW_ROPE 1             /* tie friends to the pointer with a rope */
 #include "core.h"
 
 /* ------------------------------------------------------------------ calls into the page (cw_host.js) */
@@ -33,6 +36,7 @@ EM_JS(void, js_menu, (const char *json, int x, int y, int who), { Module.cw.menu
 EM_JS(void, js_pick_image, (int who), { Module.cw.pickImage(who); });
 EM_JS(void, js_cursor, (int kind), { Module.cw.cursor(kind); });
 EM_JS(void, js_quit, (void), { Module.cw.quit(); });
+EM_JS(void, js_rope, (int id, const int *xy, int n), { Module.cw.rope(id, xy, n); });
 
 /* ------------------------------------------------------------------ text */
 static void wc2u8(const wchar_t *w, char *o, int cap)
@@ -215,6 +219,8 @@ static void refresh_plats(void)
 }
 
 static void pointer_pos(int *x, int *y) { *x = g_px; *y = g_py; }
+static void cursor_warp(int x, int y) { (void)x; (void)y; }          /* not possible in a browser */
+static int mouse_buttons(void) { return g_pdown; }
 
 static int pet_opaque_at(Pet *p, int x, int y)
 {
@@ -406,6 +412,23 @@ static Menu *physics_menu(void)
     }
     return m;
 }
+#define IDM_WEB_CLIMB 840
+#define IDM_WEB_DROP 841
+#define IDM_ROPE 850                 /* + who: tie / untie that friend */
+#define IDM_ROPE_CLEAR 880
+static Menu *rope_menu(void)
+{
+    Menu *m = mnew();
+    wchar_t buf[128];
+    LABEL(m, L"Tick = tied on. Swing the mouse!");
+    SEP(m);
+    int any = 0;
+    for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { swprintf(buf, 128, L"%ls", CHARS[i].name); ITEM(m, buf, IDM_ROPE + i, g_pets[i].rope); any = 1; }
+    if (!any) LABEL(m, L"Nobody is here");
+    SEP(m);
+    ITEM(m, L"Untie everyone", IDM_ROPE_CLEAR, 0);
+    return m;
+}
 static Menu *accessories_menu(Pet *p)
 {
     Menu *am = mnew();
@@ -456,6 +479,8 @@ static Menu *build_menu(Pet *p)
         ITEM(m, L"Jump onto something", IDM_JUMP, 0);
         ITEM(m, L"Hang from something", IDM_HANG, 0);
         ITEM(m, L"Sit on a ledge", IDM_EDGE, 0);
+        ITEM(m, L"Climb a wall", IDM_WEB_CLIMB, 0);
+        ITEM(m, L"Climb down and hang underneath", IDM_WEB_DROP, 0);
         if (p->who == WHO_CLOCKWISE) ITEM(m, p->set == SET_CLOCK ? L"Switch to teen head" : L"Switch to clock head", IDM_HEAD, 0);
         Menu *hm = mnew();
         int anyone = 0;
@@ -471,6 +496,7 @@ static Menu *build_menu(Pet *p)
         SUB(m, L"Hang out with", hm);
         SUB(m, L"Accessories", accessories_menu(p));
     }
+    SUB(m, L"Rope on my cursor", rope_menu());
     SUB(m, L"Gun", gun_menu());
     SUB(m, L"Physics toys", physics_menu());
     int any = 0;
@@ -539,6 +565,17 @@ EMSCRIPTEN_KEEPALIVE void cw_menu_cmd(int who, int cmd)
         return;
     }
     if (cmd == IDM_CUSTOM_LOAD) { if (p) js_pick_image(who); return; }
+    if (cmd >= IDM_ROPE && cmd < IDM_ROPE + WHO_COUNT) {
+        Pet *q = &g_pets[cmd - IDM_ROPE];
+        if (q->rope) rope_detach(q);
+        else { int n = 0; for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && g_pets[i].rope) n++; rope_attach(q, (150 + 38 * (n % 6)) * q->s); }
+        return;
+    }
+    if (cmd == IDM_ROPE_CLEAR) { for (int i = 0; i < WHO_COUNT; i++) rope_detach(&g_pets[i]); return; }
+    if (cmd == IDM_WEB_CLIMB || cmd == IDM_WEB_DROP) {
+        if (p && !try_climb_wall(p, cmd == IDM_WEB_CLIMB ? 1 : 2)) say(p, cmd == IDM_WEB_CLIMB ? L"nothing to climb here" : L"i need to be on top of something tall", 70);
+        return;
+    }
     handle_cmd(p, cmd);
 }
 
@@ -591,7 +628,7 @@ static void poll_pointer(void)
     if (!down) {
         if (g_firing) stop_firing();
         for (int i = 0; i < WHO_COUNT; i++)
-            if (g_pets[i].alive && (g_pets[i].pressed || g_pets[i].dragging)) pet_mouse_up(&g_pets[i]);
+            if (g_pets[i].alive && (g_pets[i].pressed || (g_pets[i].dragging && g_pets[i].cg != 1 && !g_pets[i].rope))) pet_mouse_up(&g_pets[i]);   /* (hanging from the pointer or a rope is not a drag) */
     } else {
         for (int i = 0; i < WHO_COUNT; i++) {
             Pet *p = &g_pets[i];
@@ -652,5 +689,25 @@ EMSCRIPTEN_KEEPALIVE void cw_frame(double now)
         }
     }
     if (now >= g_next) g_next = now + FRAME_REAL;       /* fell behind (hidden tab?): skip, don't spiral */
+    static char rope_on[WHO_COUNT];
+    for (int i = 0; i < WHO_COUNT; i++) {
+        Pet *p = &g_pets[i];
+        if (p->alive && p->rope && p->rope_init) {
+            int xy[ROPE_N * 2];
+            for (int k = 0; k < ROPE_N; k++) { xy[k * 2] = (int)lround(p->rope_x[k]); xy[k * 2 + 1] = (int)lround(p->rope_y[k]); }
+            js_rope(i, xy, ROPE_N); rope_on[i] = 1;
+        } else if (rope_on[i]) { js_rope(i, NULL, 0); rope_on[i] = 0; }
+    }
     busy = 0;
+}
+
+/* test hook: make a friend do one of the new things right now (1 climb a wall, 2 climb down + hang underneath, 3 swing from the pointer, 4 tie to the pointer) */
+EMSCRIPTEN_KEEPALIVE int cw_do(int who, int what)
+{
+    if (who < 0 || who >= WHO_COUNT || !g_pets[who].alive) return -1;
+    Pet *p = &g_pets[who];
+    if (what == 1 || what == 2) return try_climb_wall(p, what);
+    if (what == 3) { g_cg_force = 1; g_cg_next = 0; int r = try_cgrab(p); g_cg_force = 0; return r; }
+    if (what == 4) { rope_attach(p, 180 * p->s); return p->rope; }
+    return 0;
 }

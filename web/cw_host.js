@@ -73,11 +73,31 @@ Module.cw = (function () {
     bloodOn = true;
   }
   function bloodClear() { if (bloodCx) bloodCx.clearRect(0, 0, bloodCv.width, bloodCv.height); bloodOn = false; }
+  var ropes = {};
+  function rope(id, ptr, n) {
+    if (!n) { delete ropes[id]; return; }
+    var a = new Int32Array(M.HEAP32.buffer, ptr, n * 2), pts = [];
+    for (var i = 0; i < n; i++) pts.push([a[i * 2], a[i * 2 + 1]]);
+    ropes[id] = pts;
+  }
+  function drawRopes() {
+    for (var k in ropes) {
+      var p = ropes[k], w = Math.max(2, Math.round(3 * Math.max(1, dpr)));
+      cx.lineCap = 'round'; cx.lineJoin = 'round';
+      cx.beginPath(); cx.moveTo(p[0][0], p[0][1]);
+      for (var i = 1; i < p.length - 1; i++) { var mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; cx.quadraticCurveTo(p[i][0], p[i][1], mx, my); }
+      cx.lineTo(p[p.length - 1][0], p[p.length - 1][1]);
+      cx.strokeStyle = '#3a2a14'; cx.lineWidth = w + 2; cx.stroke();
+      cx.strokeStyle = '#c79a52'; cx.lineWidth = w; cx.stroke();
+      cx.beginPath(); cx.arc(p[0][0], p[0][1], w * 1.4, 0, 6.2832); cx.fillStyle = '#c79a52'; cx.fill(); cx.strokeStyle = '#3a2a14'; cx.lineWidth = 1.5; cx.stroke();
+    }
+  }
   function render() {
     cx.clearRect(0, 0, cv.width, cv.height);
     cx.globalAlpha = 1;
     if (bloodOn) cx.drawImage(bloodCv, 0, 0);
     var k;
+    drawRopes();
     for (k in pets) { var pe = pets[k]; cx.globalAlpha = pe.a / 255; cx.drawImage(pe.c, pe.x, pe.y); }
     for (k in bubs) { var b = bubs[k]; if (b.vis && b.c) { cx.globalAlpha = b.a / 255; cx.drawImage(b.c, b.x, b.y); } }
     cx.globalAlpha = 1;
@@ -274,5 +294,5 @@ Module.cw = (function () {
   }
   return { start: start, quit: quit, present: present, move: move, petGone: petGone, bubble: bubble, bubbleAt: bubbleAt, bubbleHide: bubbleHide,
            scan: scan, blood: blood, bloodClear: bloodClear, store: store, load: load, soundLoad: soundLoad, soundPlay: soundPlay,
-           menu: menu, pickImage: pickImage, cursor: cursor };
+           menu: menu, pickImage: pickImage, cursor: cursor, rope: rope };
 })();
