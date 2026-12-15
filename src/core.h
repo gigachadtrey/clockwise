@@ -2471,7 +2471,6 @@ static int try_climb_wall(Pet *p, int kind)
     int pick_i = -1, nc = 0; double px_ = 0;
     int pw = p->work_r - p->work_l;
     if (kind == 1) {                                                    /* from the floor: any window wall that reaches down to his hands */
-        if (p->plat) { g_cw_why = 3; return 0; }
         double gy = p->py - hs * 0.55;
         for (int i = 0; i < g_nhseg; i++) {
             HSeg *h = &g_hseg[i];
@@ -2486,6 +2485,7 @@ static int try_climb_wall(Pet *p, int kind)
             if (!climb_room(p, yt)) { g_cw_cnt[3]++; continue; }
             if (wx < p->work_l + 40 || wx > p->work_r - 40 || sx < p->work_l + 20 || sx > p->work_r - 20) { g_cw_cnt[4]++; continue; }
             if (fabs(sx - p->px) > 600 * s) { g_cw_cnt[5]++; continue; }
+            if (p->plat && (sx < p->plat_x0 + 6 || sx > p->plat_x1 - 6 || h->win == p->plat)) { g_cw_cnt[6]++; continue; }      /* standing on something: the wall must be reachable along it */
             if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; g_cw_gy = gyy; }
         }
     } else {                                                            /* from the top of a window: down its wall, round to the underside */
