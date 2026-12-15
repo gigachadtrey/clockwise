@@ -62,6 +62,8 @@ enum { IDM_SAY = 100, IDM_WAVE, IDM_SIT, IDM_FOLLOW, IDM_HEAD, IDM_TINY, IDM_MED
        IDM_BYE_ONE, IDM_BYE_ALL, IDM_JUMP, IDM_HANG, IDM_EDGE, IDM_ACC_CLEAR, IDM_CUSTOM_LOAD, IDM_CUSTOM_DEL,
        IDM_GUN, IDM_GUNSND, IDM_CLEAN, IDM_REVIVE, IDM_PATCH, IDM_REVIVE_ALL, IDM_CGRAB,
        IDM_BRING = 200, IDM_SET = 300, IDM_ACT = 400, IDM_ACC = 500, IDM_CSLOT = 600, IDM_CSIZE = 610, IDM_WEAPON = 620 };
+#define IDM_ROPE 850            /* + who: tie / untie that friend to the cursor */
+#define IDM_ROPE_CLEAR 880
 enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRISE, ST_PET,
        ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
@@ -212,7 +214,7 @@ typedef struct Pet {
     Window leave_win; double leave_t;        /* window he just left: it cannot catch him for a moment */
     int climb_kind, climb_wall; Window climb_win; double climb_x, climb_gy;      /* walking to a wall to climb it (1) / to a window's edge to climb down round it (2) */
     int wh_down;                             /* on a wall: climbing DOWN to hang under the window */
-    int rope; double rope_len; int rope_init;                          /* tied to the cursor by a rope */
+    int rope, rope_slack; double rope_len, rope_cx, rope_cy; int rope_init;                          /* tied to the cursor by a rope */
     double rope_x[ROPE_N], rope_y[ROPE_N], rope_ox[ROPE_N], rope_oy[ROPE_N];
     double rd_phi0, rd_ax;                   /* get-up start angle / anchor x */
     /* bubble */
@@ -2025,6 +2027,64 @@ static void hang_settle(Pet *p)
 }
 
 #ifdef CW_ROPE
+#ifdef CW_ROPE_RASTER
+/* paints one rope (n points, screen coordinates) into a premultiplied ARGB buffer whose top-left is screen (ox,oy) */
+static void rope_over(uint32_t *px, int W, int H, int x, int y, double cov, int r, int g, int b)
+{
+    if (x < 0 || y < 0 || x >= W || y >= H || cov <= 0) return;
+    if (cov > 1) cov = 1;
+    uint32_t d = px[(size_t)y * W + x];
+    double ia = 1.0 - cov;
+    int da = (int)(d >> 24), dr = (int)((d >> 16) & 255), dg = (int)((d >> 8) & 255), db = (int)(d & 255);
+    int na = (int)(cov * 255 + da * ia + 0.5), nr = (int)(r * cov + dr * ia + 0.5), ng = (int)(g * cov + dg * ia + 0.5), nb = (int)(b * cov + db * ia + 0.5);
+    if (na > 255) na = 255;
+    px[(size_t)y * W + x] = ((uint32_t)na << 24) | ((uint32_t)nr << 16) | ((uint32_t)ng << 8) | (uint32_t)nb;
+}
+static void rope_paint(uint32_t *px, int W, int H, int ox, int oy, const int *xy, int n)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        double rad = pass == 0 ? 3.2 : 2.0; int cr = pass == 0 ? 59 : 199, cg = pass == 0 ? 41 : 154, cb = pass == 0 ? 20 : 82;
+        for (int k = 0; k + 1 < n; k++) {
+            double ax = xy[k * 2] - ox, ay = xy[k * 2 + 1] - oy, bx = xy[k * 2 + 2] - ox, by = xy[k * 2 + 3] - oy;
+            int x0 = (int)floor(fmin(ax, bx) - rad - 1), x1 = (int)ceil(fmax(ax, bx) + rad + 1), y0 = (int)floor(fmin(ay, by) - rad - 1), y1 = (int)ceil(fmax(ay, by) + rad + 1);
+            double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+            for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) {
+                double t = l2 > 0 ? ((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / l2 : 0; if (t < 0) t = 0; if (t > 1) t = 1;
+                double ex = ax + dx * t - (x + 0.5), ey = ay + dy * t - (y + 0.5);
+                rope_over(px, W, H, x, y, rad + 0.5 - sqrt(ex * ex + ey * ey), cr, cg, cb);
+            }
+        }
+    }
+    double hx = xy[0] - ox, hy = xy[1] - oy;                              /* the hook on the cursor end */
+    for (int y = (int)hy - 7; y <= (int)hy + 7; y++) for (int x = (int)hx - 7; x <= (int)hx + 7; x++) {
+        double d = sqrt((x + 0.5 - hx) * (x + 0.5 - hx) + (y + 0.5 - hy) * (y + 0.5 - hy));
+        rope_over(px, W, H, x, y, 5.5 - d, 59, 41, 20); rope_over(px, W, H, x, y, 4.2 - d, 199, 154, 82);
+    }
+}
+typedef struct { int n; int xy[ROPE_N * 2]; } RopeDraw;
+static RopeDraw g_rd[WHO_COUNT];
+/* the bounding box of everything to draw (false: nothing) */
+static int rope_bbox(int *bx0, int *by0, int *bx1, int *by1)
+{
+    int any = 0;
+    for (int i = 0; i < WHO_COUNT; i++) for (int k = 0; k < g_rd[i].n; k++) {
+        int x = g_rd[i].xy[k * 2], y = g_rd[i].xy[k * 2 + 1];
+        if (!any) { *bx0 = *bx1 = x; *by0 = *by1 = y; any = 1; }
+        if (x < *bx0) *bx0 = x; if (x > *bx1) *bx1 = x; if (y < *by0) *by0 = y; if (y > *by1) *by1 = y;
+    }
+    if (any) { *bx0 -= 12; *by0 -= 12; *bx1 += 12; *by1 += 12; }
+    return any;
+}
+static void rope_store(int id, const int *xy, int n)
+{
+    if (id < 0 || id >= WHO_COUNT) return;
+    g_rd[id].n = n > ROPE_N ? ROPE_N : n;
+    if (n) memcpy(g_rd[id].xy, xy, (size_t)g_rd[id].n * 2 * sizeof(int));
+}
+#endif
+static void rope_detach(Pet *p);
+static void plat_rope(int id, const int *xy, int n);      /* front-end: draw / clear friend id's rope (id -1: batch done) */
+static int g_rope_cx, g_rope_cy;        /* where the menu was opened (the rope hangs from there) */
 static double stand_height(Pet *p);
 static void end_drag(Pet *p);
 /* ------------------------------------------------------------------ a rope from the cursor
@@ -2068,8 +2128,23 @@ static void rope_attach(Pet *p, double len)
     p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->climb_kind = 0;
     p->down_x = (int)lround(p->px); p->down_y = (int)lround(p->py - stand_height(p) * 0.5); p->pressed = 0;
     begin_drag(p);
-    p->cg = 0; p->rope = 1; p->rope_len = len; p->rope_init = 0;
+    p->cg = 0; p->rope = 1; p->rope_len = len; p->rope_init = 0; p->rope_cx = g_rope_cx; p->rope_cy = g_rope_cy;
     if (!p->limbs) drag_limbs_on(p);
+}
+static void rope_note_click(void) { pointer_pos(&g_rope_cx, &g_rope_cy); }
+/* the R key: tie the friend you are holding to a rope that hangs from the spot you hold him at (again: untie) */
+static void rope_key(void)
+{
+    for (int i = 0; i < WHO_COUNT; i++) {
+        Pet *p = &g_pets[i];
+        if (!p->alive || !p->pressed || !p->dragging || p->cg == 1) continue;
+        if (p->rope) { rope_detach(p); return; }
+        int cx, cy; pointer_pos(&cx, &cy);
+        p->rope = 1; p->rope_len = 170 * p->s; p->rope_init = 0; p->rope_cx = cx; p->rope_cy = cy; p->rope_slack = 1;
+        if (!p->limbs) drag_limbs_on(p);
+        say(p, L"Tied on!", 50);
+        return;
+    }
 }
 static void rope_detach(Pet *p) { if (p->alive && p->rope) { p->rope = 0; end_drag(p); } }
 #endif
@@ -2082,11 +2157,14 @@ static void drag_frame(Pet *p)
 #ifdef CW_ROPE
     if (p->rope && p->st == ST_DRAG) {
         double ax, ay, dx, dy, d, tx, ty;
+        cx = (int)lround(p->rope_cx); cy = (int)lround(p->rope_cy);        /* the rope hangs from where the menu was opened */
         rope_anchor(p, &ax, &ay);
         dx = ax - cx; dy = ay - cy; d = hypot(dx, dy); tx = ax; ty = ay;
+        p->rope_slack = d <= p->rope_len;
         if (d > p->rope_len) { tx = cx + dx * p->rope_len / d; ty = cy + dy * p->rope_len / d; }
-        rope_sim(p, cx, cy, ax, ay);
-        cx = (int)lround(tx); cy = (int)lround(ty);                    /* the pin only ever pulls him back onto the rope's reach */
+        rope_sim(p, p->rope_cx, p->rope_cy, ax, ay);
+        if (!p->pressed) { cx = (int)lround(tx); cy = (int)lround(ty); }   /* the pin only ever pulls him back onto the rope's reach (while you hold him he follows your hand) */
+        else pointer_pos(&cx, &cy);
     }
 #endif
     p->pin.tx = cx; p->pin.ty = cy;
@@ -2095,6 +2173,7 @@ static void drag_frame(Pet *p)
     if (p->hang_phase == 1) { p->pin.freq = 9; p->pin.zeta = 0.8; p->pin.max_f = 1e9; }      /* pulling himself up: a soft reach, not an instant snap */
     else if (p->hang_phase == 2 || p->hang_phase == 4) { p->pin.freq = 28; p->pin.zeta = 1.0; p->pin.max_f = 1e9; }
     else { p->pin.freq = 40; p->pin.zeta = 1.0; }
+    if (p->rope) p->pin.max_f = (p->rope_slack && !p->pressed) ? 0 : 1e9;                 /* slack rope: no pull at all, the end is free; taut: it holds */
     RBSurf sf[8]; int ns = world_surfaces(p, sf);
     RBWorld w = g_world; w.air_ang = 0.9; w.air_lin = 0.4;
     /* while swung by hand the screen edges are slick and springy: a flailing arm or foot glances off the
@@ -2168,7 +2247,10 @@ static void drag_frame(Pet *p)
 
 static void end_drag(Pet *p)
 {
-    p->dragging = 0; p->cg = 0; p->rope = 0;
+#ifdef CW_ROPE
+    if (p->rope) return;                                  /* letting go of a roped friend: he stays on the rope (untie = rope_detach) */
+#endif
+    p->dragging = 0; p->cg = 0;
     if (!p->rb_on) { set_state(p, ST_FALL, 0); return; }
     RBody *b = &p->rb[0];
     /* let go: the body simply keeps the momentum it has (hand velocity + swing) -- clamped to what a hand can do */
@@ -3425,6 +3507,15 @@ static void handle_cmd(Pet *p, int cmd)
         if (g < 5 && o < 5 && SET_OPT[g][o]) { g_set_sel[g] = o; settings_apply(); settings_save(); }
         return;
     }
+#ifdef CW_ROPE
+    if (cmd >= IDM_ROPE && cmd < IDM_ROPE + WHO_COUNT) {
+        Pet *q = &g_pets[cmd - IDM_ROPE];
+        if (q->rope) rope_detach(q);
+        else { int n = 0; for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && g_pets[i].rope) n++; rope_attach(q, (150 + 38 * (n % 6)) * q->s); }
+        return;
+    }
+    if (cmd == IDM_ROPE_CLEAR) { for (int i = 0; i < WHO_COUNT; i++) rope_detach(&g_pets[i]); return; }
+#endif
     if (cmd >= IDM_WEAPON && cmd < IDM_WEAPON + GUN_COUNT) {
         g_weapon = cmd - IDM_WEAPON; ini_put(L"Gun", L"weapon", g_weapon);
         if (!g_gun) set_gun(1);
@@ -3555,4 +3646,17 @@ static void core_frame(int legacy, int refreshed)
         present(p);
         if (legacy) bubble_tick(p);
     }
+#ifdef CW_ROPE
+    {   static char on[WHO_COUNT];
+        for (int i = 0; i < WHO_COUNT; i++) {
+            Pet *p = &g_pets[i];
+            if (p->alive && p->rope && p->rope_init) {
+                int xy[ROPE_N * 2];
+                for (int k = 0; k < ROPE_N; k++) { xy[k * 2] = (int)lround(p->rope_x[k]); xy[k * 2 + 1] = (int)lround(p->rope_y[k]); }
+                plat_rope(i, xy, ROPE_N); on[i] = 1;
+            } else if (on[i]) { plat_rope(i, NULL, 0); on[i] = 0; }
+        }
+        plat_rope(-1, NULL, 0);                                           /* end of batch: redraw */
+    }
+#endif
 }

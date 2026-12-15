@@ -23,6 +23,8 @@
 #include <fcntl.h>
 typedef unsigned long Window;          /* the X11 type too: other apps' windows and ours */
 #define CW_CURSOR_GRAB 1
+#define CW_ROPE 1
+#define CW_ROPE_RASTER 1
 #include "core.h"                      /* before the X headers: they #define names such as None and Status */
 
 #include <X11/Xlib.h>
@@ -759,6 +761,37 @@ static Menu *gun_menu(void)
     ITEM(g, L"Revive and patch up everyone", IDM_REVIVE_ALL, 0);
     return g;
 }
+/* ------------------------------------------------------------------ rope overlay: a click-through ARGB window sized to the ropes (needs a compositor) */
+static Window g_rope_wnd; static int g_rope_map; static uint32_t *g_rope_bits; static int g_rope_cap;
+static void plat_rope(int id, const int *xy, int n)
+{
+    if (id >= 0) { rope_store(id, xy, n); return; }
+    int x0, y0, x1, y1;
+    if (!g_comp) return;
+    if (!rope_bbox(&x0, &y0, &x1, &y1)) { if (g_rope_map) { XUnmapWindow(dpy, g_rope_wnd); g_rope_map = 0; } return; }
+    int W = x1 - x0 + 1, H = y1 - y0 + 1;
+    if (W < 1 || H < 1 || W > 8000 || H > 8000) return;
+    if (!g_rope_wnd) {
+        g_rope_wnd = make_win(); XSelectInput(dpy, g_rope_wnd, 0);
+        XShapeCombineRectangles(dpy, g_rope_wnd, ShapeInput, 0, 0, NULL, 0, ShapeSet, Unsorted);
+    }
+    if (W * H > g_rope_cap) { free(g_rope_bits); g_rope_cap = W * H + 20000; g_rope_bits = (uint32_t *)malloc((size_t)g_rope_cap * 4); if (!g_rope_bits) { g_rope_cap = 0; return; } }
+    memset(g_rope_bits, 0, (size_t)W * H * 4);
+    for (int i = 0; i < WHO_COUNT; i++) if (g_rd[i].n > 1) rope_paint(g_rope_bits, W, H, x0, y0, g_rd[i].xy, g_rd[i].n);
+    XMoveResizeWindow(dpy, g_rope_wnd, x0, y0, (unsigned)W, (unsigned)H);
+    if (!g_rope_map) { XMapRaised(dpy, g_rope_wnd); g_rope_map = 1; }
+    put_bits(g_rope_wnd, g_rope_bits, W, H, 0, 0, W, H);
+}
+static Menu *rope_menu(void)
+{
+    rope_note_click();
+    Menu *m = mnew(); int any = 0;
+    for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { ITEM(m, CHARS[i].name, IDM_ROPE + i, g_pets[i].rope); any = 1; }
+    if (!any) LABEL(m, L"Nobody is here");
+    SEP(m);
+    ITEM(m, L"Untie everyone", IDM_ROPE_CLEAR, 0);
+    return m;
+}
 static Menu *physics_menu(void)
 {
     Menu *m = mnew();
@@ -769,6 +802,8 @@ static Menu *physics_menu(void)
     }
     SEP(m);
     ITEM(m, L"Friends may grab the cursor", IDM_CGRAB, g_cgrab);
+    SEP(m);
+    SUB(m, L"Tie a friend to a rope here", rope_menu());
     return m;
 }
 static Menu *accessories_menu(Pet *p)
@@ -1051,6 +1086,10 @@ static void run_frames(void)
     if (busy) return;
     busy = 1;
     poll_pointer();
+    {   static int r_was; char keys[32]; XQueryKeymap(dpy, keys);              /* R while holding a friend: tie him to a rope */
+        KeyCode kc = XKeysymToKeycode(dpy, XK_r); int r = kc && (keys[kc >> 3] & (1 << (kc & 7))) ? 1 : 0;
+        if (r && !r_was) rope_key();
+        r_was = r; }
     double now = now_s();
     int guard = 0;
     while (now >= g_next && guard++ < 4 && !g_quit) {

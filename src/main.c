@@ -17,6 +17,8 @@
 #include <stdint.h>
 typedef HWND Window;
 #define CW_CURSOR_GRAB 1
+#define CW_ROPE 1
+#define CW_ROPE_RASTER 1
 #include "core.h"
 
 #define WM_TRAY (WM_APP + 1)
@@ -557,6 +559,49 @@ static HMENU gun_menu(void)
     AppendMenuW(g, MF_STRING, IDM_REVIVE_ALL, L"Revive and patch up everyone");
     return g;
 }
+/* ------------------------------------------------------------------ rope overlay: a click-through layered window sized to the ropes */
+static HWND g_rope_wnd; static HDC g_rope_dc; static HBITMAP g_rope_dib, g_rope_old; static uint32_t *g_rope_bits; static int g_rope_cw, g_rope_ch;
+static void plat_rope(int id, const int *xy, int n)
+{
+    if (id >= 0) { rope_store(id, xy, n); return; }
+    int x0, y0, x1, y1;
+    if (!rope_bbox(&x0, &y0, &x1, &y1)) { if (g_rope_wnd && IsWindowVisible(g_rope_wnd)) ShowWindow(g_rope_wnd, SW_HIDE); return; }
+    int W = x1 - x0 + 1, H = y1 - y0 + 1;
+    if (W < 1 || H < 1 || W > 8000 || H > 8000) return;
+    if (!g_rope_wnd) {
+        g_rope_wnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                                     L"ClockwiseFamilyBlood", L"", WS_POPUP, x0, y0, W, H, NULL, NULL, g_inst, NULL);
+        if (!g_rope_wnd) return;
+        HDC sdc = GetDC(NULL); g_rope_dc = CreateCompatibleDC(sdc); ReleaseDC(NULL, sdc);
+    }
+    if (W > g_rope_cw || H > g_rope_ch) {                                 /* grow the picture */
+        if (g_rope_dib) { SelectObject(g_rope_dc, g_rope_old); DeleteObject(g_rope_dib); }
+        g_rope_cw = W + 64 > 1 ? W + 64 : W; g_rope_ch = H + 64;
+        BITMAPINFO bi; memset(&bi, 0, sizeof(bi));
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = g_rope_cw; bi.bmiHeader.biHeight = -g_rope_ch;
+        bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+        void *bits = NULL; g_rope_dib = CreateDIBSection(g_rope_dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+        if (!g_rope_dib || !bits) { g_rope_dib = NULL; g_rope_cw = g_rope_ch = 0; return; }
+        g_rope_bits = (uint32_t *)bits; g_rope_old = (HBITMAP)SelectObject(g_rope_dc, g_rope_dib);
+    }
+    memset(g_rope_bits, 0, (size_t)g_rope_cw * g_rope_ch * 4);
+    for (int i = 0; i < WHO_COUNT; i++) if (g_rd[i].n > 1) rope_paint(g_rope_bits, g_rope_cw, g_rope_ch, x0, y0, g_rd[i].xy, g_rd[i].n);
+    POINT dst = { x0, y0 }, src = { 0, 0 }; SIZE sz = { W, H };
+    BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    GdiFlush();
+    UpdateLayeredWindow(g_rope_wnd, NULL, &dst, &sz, g_rope_dc, &src, 0, &bf, ULW_ALPHA);
+    if (!IsWindowVisible(g_rope_wnd)) ShowWindow(g_rope_wnd, SW_SHOWNOACTIVATE);
+}
+static HMENU rope_menu(void)
+{
+    rope_note_click();
+    HMENU m = CreatePopupMenu(); int any = 0;
+    for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { AppendMenuW(m, MF_STRING | (g_pets[i].rope ? MF_CHECKED : 0), IDM_ROPE + i, CHARS[i].name); any = 1; }
+    if (!any) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"Nobody is here");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_STRING, IDM_ROPE_CLEAR, L"Untie everyone");
+    return m;
+}
 static HMENU physics_menu(void)
 {
     HMENU m = CreatePopupMenu();
@@ -567,6 +612,8 @@ static HMENU physics_menu(void)
     }
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (g_cgrab ? MF_CHECKED : 0), IDM_CGRAB, L"Friends may grab the cursor");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)rope_menu(), L"Tie a friend to a rope here");
     return m;
 }
 static HMENU accessories_menu(Pet *p)
@@ -672,6 +719,7 @@ static void run_frames(void)
     static int busy;
     if (busy) return;
     busy = 1;
+    { static int r_was; int r = (GetAsyncKeyState('R') & 0x8000) ? 1 : 0; if (r && !r_was) rope_key(); r_was = r; }      /* R while holding a friend: tie him to a rope */
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
     int guard = 0;
     while (now.QuadPart >= g_next && guard++ < 4 && !g_quit) {

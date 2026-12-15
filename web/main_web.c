@@ -36,7 +36,8 @@ EM_JS(void, js_menu, (const char *json, int x, int y, int who), { Module.cw.menu
 EM_JS(void, js_pick_image, (int who), { Module.cw.pickImage(who); });
 EM_JS(void, js_cursor, (int kind), { Module.cw.cursor(kind); });
 EM_JS(void, js_quit, (void), { Module.cw.quit(); });
-EM_JS(void, js_rope, (int id, const int *xy, int n), { Module.cw.rope(id, xy, n); });
+EM_JS(void, js_rope, (int id, const int *xy, int n), { if (id >= 0) Module.cw.rope(id, xy, n); });
+static void plat_rope(int id, const int *xy, int n) { js_rope(id, xy, n); }
 
 /* ------------------------------------------------------------------ text */
 static void wc2u8(const wchar_t *w, char *o, int cap)
@@ -414,13 +415,12 @@ static Menu *physics_menu(void)
 }
 #define IDM_WEB_CLIMB 840
 #define IDM_WEB_DROP 841
-#define IDM_ROPE 850                 /* + who: tie / untie that friend */
-#define IDM_ROPE_CLEAR 880
 static Menu *rope_menu(void)
 {
+    rope_note_click();
     Menu *m = mnew();
     wchar_t buf[128];
-    LABEL(m, L"Tick = tied on. Swing the mouse!");
+    LABEL(m, L"Tick = tied on. The rope hangs from here.");
     SEP(m);
     int any = 0;
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { swprintf(buf, 128, L"%ls", CHARS[i].name); ITEM(m, buf, IDM_ROPE + i, g_pets[i].rope); any = 1; }
@@ -565,13 +565,6 @@ EMSCRIPTEN_KEEPALIVE void cw_menu_cmd(int who, int cmd)
         return;
     }
     if (cmd == IDM_CUSTOM_LOAD) { if (p) js_pick_image(who); return; }
-    if (cmd >= IDM_ROPE && cmd < IDM_ROPE + WHO_COUNT) {
-        Pet *q = &g_pets[cmd - IDM_ROPE];
-        if (q->rope) rope_detach(q);
-        else { int n = 0; for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && g_pets[i].rope) n++; rope_attach(q, (150 + 38 * (n % 6)) * q->s); }
-        return;
-    }
-    if (cmd == IDM_ROPE_CLEAR) { for (int i = 0; i < WHO_COUNT; i++) rope_detach(&g_pets[i]); return; }
     if (cmd == IDM_WEB_CLIMB || cmd == IDM_WEB_DROP) {
         if (p && !try_climb_wall(p, cmd == IDM_WEB_CLIMB ? 1 : 2)) say(p, cmd == IDM_WEB_CLIMB ? L"nothing to climb here" : L"i need to be on top of something tall", 70);
         return;
@@ -689,15 +682,6 @@ EMSCRIPTEN_KEEPALIVE void cw_frame(double now)
         }
     }
     if (now >= g_next) g_next = now + FRAME_REAL;       /* fell behind (hidden tab?): skip, don't spiral */
-    static char rope_on[WHO_COUNT];
-    for (int i = 0; i < WHO_COUNT; i++) {
-        Pet *p = &g_pets[i];
-        if (p->alive && p->rope && p->rope_init) {
-            int xy[ROPE_N * 2];
-            for (int k = 0; k < ROPE_N; k++) { xy[k * 2] = (int)lround(p->rope_x[k]); xy[k * 2 + 1] = (int)lround(p->rope_y[k]); }
-            js_rope(i, xy, ROPE_N); rope_on[i] = 1;
-        } else if (rope_on[i]) { js_rope(i, NULL, 0); rope_on[i] = 0; }
-    }
     busy = 0;
 }
 
@@ -713,3 +697,5 @@ EMSCRIPTEN_KEEPALIVE int cw_do(int who, int what)
 }
 
 EMSCRIPTEN_KEEPALIVE int cw_dbg(int i) { return g_cw_cnt[i & 7]; }
+
+EMSCRIPTEN_KEEPALIVE void cw_key_r(void) { rope_key(); }          /* R while holding a friend */

@@ -16,6 +16,7 @@
 
 typedef uintptr_t Window;          /* other apps: CGWindowID; our pets: a serial number */
 #define CW_CURSOR_GRAB 1
+#define CW_ROPE 1
 #include "core.h"
 #include "icon_png.h"
 
@@ -185,6 +186,56 @@ static void plat_present(Pet *p, const uint32_t *bits, int W, int H, int x, int 
     panel_picture(panel, w->bits, W, H);
     panel.alphaValue = (alpha < 0 ? 0 : alpha > 255 ? 255 : alpha) / 255.0;
 }
+/* ------------------------------------------------------------------ rope overlay: one click-through panel over every screen */
+@interface CWRopeView : NSView { @public int n[WHO_COUNT]; CGPoint pt[WHO_COUNT][ROPE_N]; }
+@end
+@implementation CWRopeView
+- (BOOL)isFlipped { return NO; }
+- (void)drawRect:(NSRect)r
+{
+    (void)r;
+    CGContextRef g = NSGraphicsContext.currentContext.CGContext;
+    CGContextSetLineCap(g, kCGLineCapRound); CGContextSetLineJoin(g, kCGLineJoinRound);
+    for (int i = 0; i < WHO_COUNT; i++) {
+        if (!n[i]) continue;
+        for (int pass = 0; pass < 2; pass++) {
+            CGContextSetStrokeColorSpace(g, CGColorSpaceCreateDeviceRGB());
+            if (pass == 0) CGContextSetRGBStrokeColor(g, 0.23, 0.16, 0.08, 1); else CGContextSetRGBStrokeColor(g, 0.78, 0.60, 0.32, 1);
+            CGContextSetLineWidth(g, pass == 0 ? 5 : 3);
+            CGContextBeginPath(g);
+            CGContextMoveToPoint(g, pt[i][0].x, pt[i][0].y);
+            for (int k = 1; k < n[i]; k++) CGContextAddLineToPoint(g, pt[i][k].x, pt[i][k].y);
+            CGContextStrokePath(g);
+        }
+        CGContextSetRGBFillColor(g, 0.78, 0.60, 0.32, 1); CGContextFillEllipseInRect(g, CGRectMake(pt[i][0].x - 5, pt[i][0].y - 5, 10, 10));
+        CGContextSetRGBStrokeColor(g, 0.23, 0.16, 0.08, 1); CGContextSetLineWidth(g, 1.5); CGContextStrokeEllipseInRect(g, CGRectMake(pt[i][0].x - 5, pt[i][0].y - 5, 10, 10));
+    }
+}
+@end
+static CWPanel *g_rope_panel; static CWRopeView *g_rope_view; static NSRect g_rope_frame; static int g_rope_dirty;
+static void plat_rope(int id, const int *xy, int cnt)
+{
+    if (id < 0) {
+        if (!g_rope_dirty) return;
+        g_rope_dirty = 0;
+        int any = 0; for (int i = 0; i < WHO_COUNT; i++) if (g_rope_view && g_rope_view->n[i]) any = 1;
+        if (g_rope_panel) { if (any) { [g_rope_panel orderFrontRegardless]; [g_rope_view setNeedsDisplay:YES]; } else [g_rope_panel orderOut:nil]; }
+        return;
+    }
+    if (!g_rope_panel) {
+        NSRect u = NSZeroRect; for (NSScreen *s in NSScreen.screens) u = NSUnionRect(u, s.frame);
+        g_rope_frame = u;
+        g_rope_panel = new_panel(NSStatusWindowLevel - 1, -1);
+        [g_rope_panel setFrame:u display:NO];
+        g_rope_view = [[CWRopeView alloc] initWithFrame:NSMakeRect(0, 0, u.size.width, u.size.height)];
+        g_rope_panel.contentView = g_rope_view;
+    }
+    if (!cnt) { if (g_rope_view->n[id]) { g_rope_view->n[id] = 0; g_rope_dirty = 1; } return; }
+    double H = primary_height();
+    for (int k = 0; k < cnt && k < ROPE_N; k++) g_rope_view->pt[id][k] = CGPointMake(xy[k * 2] - g_rope_frame.origin.x, (H - xy[k * 2 + 1]) - g_rope_frame.origin.y);
+    g_rope_view->n[id] = cnt; g_rope_dirty = 1;
+}
+
 static void plat_move(Pet *p, int x, int y)
 {
     PetWin *w = PW(p);
@@ -555,6 +606,17 @@ static NSMenu *gun_menu(void)
     add_item(g, @"Revive and patch up everyone", IDM_REVIVE_ALL, 0);
     return g;
 }
+static NSMenu *rope_menu(void)
+{
+    rope_note_click();                                                   /* the rope hangs from where you right-clicked */
+    NSMenu *m = new_menu();
+    int any = 0;
+    for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { add_item(m, wstr(CHARS[i].name), IDM_ROPE + i, g_pets[i].rope); any = 1; }
+    if (!any) add_item(m, @"Nobody is here", 0, 0);
+    add_sep(m);
+    add_item(m, @"Untie everyone", IDM_ROPE_CLEAR, 0);
+    return m;
+}
 static NSMenu *physics_menu(void)
 {
     NSMenu *m = new_menu();
@@ -565,6 +627,8 @@ static NSMenu *physics_menu(void)
     }
     add_sep(m);
     add_item(m, @"Friends may grab the cursor", IDM_CGRAB, g_cgrab);
+    add_sep(m);
+    add_sub(m, @"Tie a friend to a rope here", rope_menu());
     return m;
 }
 static NSMenu *accessories_menu(Pet *p)
@@ -712,6 +776,12 @@ static void poll_pointer(void)
         if (g_firing) stop_firing();
         for (int i = 0; i < WHO_COUNT; i++)
             if (g_pets[i].alive && (g_pets[i].pressed || (g_pets[i].dragging && g_pets[i].cg != 1))) pet_mouse_up(i);   /* (a pet hanging from the pointer on his own is not a drag) */
+    }
+    if (g_debug && getenv("CLOCKWISE_TEST_ROPE") && g_frame == 300) { rope_note_click(); rope_attach(&g_pets[0], 170 * g_pets[0].s); }
+    {   static int r_was;                                                 /* R while holding a friend: tie him to a rope */
+        int r = CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, 15) ? 1 : 0;
+        if (r && !r_was) rope_key();
+        r_was = r;
     }
     Pet *over = pet_at(x, y);
     for (int i = 0; i < WHO_COUNT; i++) {
