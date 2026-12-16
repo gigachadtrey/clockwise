@@ -219,7 +219,11 @@ static void refresh_plats(void)
     }
 }
 
-static void pointer_pos(int *x, int *y) { *x = g_px; *y = g_py; }
+/* The engine samples the pointer once per 60 Hz physics step, like the desktop builds poll it. Browser mouse events arrive once per
+   display frame (and rAF jitters, so a call may run 0 or 2 steps), which made the pointer speed spiky and every throw/swing wrong:
+   so the pointer the engine sees is glided across the steps of each call. */
+static double g_ex = -100000, g_ey = -100000;
+static void pointer_pos(int *x, int *y) { *x = (int)lround(g_ex); *y = (int)lround(g_ey); }
 static void cursor_warp(int x, int y) { (void)x; (void)y; }          /* not possible in a browser */
 static int mouse_buttons(void) { return g_pdown; }
 
@@ -596,7 +600,7 @@ EMSCRIPTEN_KEEPALIVE void cw_pointer(int x, int y, int down)
 EMSCRIPTEN_KEEPALIVE int cw_hit(int x, int y) { return pet_at(x, y) != NULL; }
 EMSCRIPTEN_KEEPALIVE int cw_down(int x, int y, double t_ms)          /* left button; returns 1 if a pet took it */
 {
-    g_px = x; g_py = y; g_pdown = 1;
+    g_px = x; g_py = y; g_pdown = 1; g_ex = x; g_ey = y;
     Pet *p = pet_at(x, y);
     if (!p || p->st == ST_BYE) return 0;
     static double last_t; static int last_who = -1;
@@ -666,8 +670,12 @@ EMSCRIPTEN_KEEPALIVE void cw_frame(double now)
         if (!g_pets[who].alive) spawn(who, near_p);
     }
     poll_pointer();
-    int guard = 0;
+    int guard = 0, nst = 0, si = 0; double tn = g_next;
+    while (now >= tn && nst < 4) { tn += FRAME_REAL; nst++; }
+    double sx0 = g_ex, sy0 = g_ey;
+    if (fabs(g_px - sx0) > 600 || fabs(g_py - sy0) > 600 || sx0 < -50000 || g_px < -50000) { sx0 = g_px; sy0 = g_py; g_ex = g_px; g_ey = g_py; }
     while (now >= g_next && guard++ < 4 && !g_quit) {
+        si++; g_ex = sx0 + (g_px - sx0) * si / (double)nst; g_ey = sy0 + (g_py - sy0) * si / (double)nst;
         g_next += FRAME_REAL;
         g_acc_tick += FRAME_DT * 1000.0;
         int legacy = 0, refreshed = 0;
@@ -682,6 +690,7 @@ EMSCRIPTEN_KEEPALIVE void cw_frame(double now)
             }
         }
     }
+    g_ex = g_px; g_ey = g_py;
     if (now >= g_next) g_next = now + FRAME_REAL;       /* fell behind (hidden tab?): skip, don't spiral */
     busy = 0;
 }
