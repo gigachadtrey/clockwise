@@ -3233,7 +3233,11 @@ static void pets_collide(void)
                 if (cs > maxc) { maxc = cs; kx = nx; ky = ny; }
             }
         if (!touched) continue;
-        if (maxc > PETHIT_V / g_sens) {                                /* a hard hit: whoever was not already flying is knocked down */
+        double hitv = PETHIT_V / g_sens;
+#ifdef CW_ROPE
+        if (A->p->rope || B->p->rope) hitv *= 0.6;               /* a pet swung on a rope hits harder than he looks */
+#endif
+        if (maxc > hitv) {                                /* a hard hit: whoever was not already flying is knocked down */
             double sp = 0.45 * maxc;
             if (!A->p->rb_on || A->p->st == ST_FALL) pet_knock(A->p, kx * sp, ky * sp - 170, 0);
             if (!B->p->rb_on || B->p->st == ST_FALL) pet_knock(B->p, -kx * sp, -ky * sp - 170, 0);
