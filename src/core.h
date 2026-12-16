@@ -3204,11 +3204,11 @@ static void pets_collide(void)
     PetCol pc[WHO_COUNT]; int np = 0;
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];
-        if (!p->alive || p->st == ST_BYE || p->alpha < 128 || p->popping || p->jumping || p->first_landing) continue;
+        if (!p->alive || p->st == ST_BYE || p->alpha < 128 || p->popping || p->first_landing) continue;   /* a jumping pet is solid too */
         PetCol *c = &pc[np]; memset(c, 0, sizeof *c); c->p = p;
         if (p->rb_on && p->nrb > 0) {
             for (int k = 0; k < p->nrb; k++) { RBody *b = &p->rb[k]; b->c = cos(b->phi); b->s = sin(b->phi); c->b[c->n++] = b; }
-            c->mobile = p->st != ST_DRAG && p->st != ST_WHANG && p->st != ST_EDGE;
+            c->mobile = p->st != ST_WHANG && p->st != ST_EDGE;   /* a held pet is solid against standing pets (his pin pulls him back) */
         } else {
             int fr = p->frame; if (fr < 0 || fr >= NF) fr = F_STAND;
             RBody *sh = &p->shp[p->facing > 0][fr];
