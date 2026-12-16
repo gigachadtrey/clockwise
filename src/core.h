@@ -216,7 +216,7 @@ typedef struct Pet {
     Window leave_win; double leave_t;        /* window he just left: it cannot catch him for a moment */
     int climb_kind, climb_wall; Window climb_win; double climb_x, climb_gy;      /* walking to a wall to climb it (1) / to a window's edge to climb down round it (2) */
     int wh_down;                             /* on a wall: climbing DOWN to hang under the window */
-    int rope, rope_slack; double rope_len, rope_cx, rope_cy; int rope_init;                          /* tied to the cursor by a rope */
+    int rope, rope_slack; double rope_len, rope_cx, rope_cy, rope_vx, rope_vy; int rope_init;                          /* tied to the cursor by a rope */
     double rope_x[ROPE_N], rope_y[ROPE_N], rope_ox[ROPE_N], rope_oy[ROPE_N];
     double rd_phi0, rd_ax;                   /* get-up start angle / anchor x */
     /* bubble */
@@ -2160,7 +2160,10 @@ static void drag_frame(Pet *p)
 #ifdef CW_ROPE
     if (p->rope && p->st == ST_DRAG) {
         double ax, ay, dx, dy, d, tx, ty;
-        pointer_pos(&cx, &cy); p->rope_cx = cx; p->rope_cy = cy;            /* the rope is tied to the cursor and follows it */
+        pointer_pos(&cx, &cy);
+        if (p->rope_init) { double k = 1.0 / FRAME_DT; p->rope_vx = p->rope_vx * 0.5 + 0.5 * (cx - p->rope_cx) * k; p->rope_vy = p->rope_vy * 0.5 + 0.5 * (cy - p->rope_cy) * k; }
+        else p->rope_vx = p->rope_vy = 0;
+        p->rope_cx = cx; p->rope_cy = cy;                                   /* the rope is tied to the cursor and follows it */
         rope_anchor(p, &ax, &ay);
         dx = ax - cx; dy = ay - cy; d = hypot(dx, dy); tx = ax; ty = ay;
         p->rope_slack = d <= p->rope_len;
@@ -2214,8 +2217,11 @@ static void drag_frame(Pet *p)
             for (int i = 0; i < p->nrb; i++) { p->rb[i].x -= nx * over; p->rb[i].y -= ny * over; rb_update_world(&p->rb[i]); }
             RBody *pb = &p->rb[p->pin.body];
             double rx = ax - nx * over - pb->x, ry = ay - ny * over - pb->y;
-            double vax = pb->vx - pb->w * ry, vay = pb->vy + pb->w * rx, vn = vax * nx + vay * ny;
-            if (vn > 0) for (int i = 0; i < p->nrb; i++) { p->rb[i].vx -= nx * vn; p->rb[i].vy -= ny * vn; }     /* no more outward speed: he swings round instead */
+            double vax = pb->vx - pb->w * ry - p->rope_vx, vay = pb->vy + pb->w * rx - p->rope_vy, vn = vax * nx + vay * ny;     /* (relative to the moving cursor) */
+            if (vn > 0) {                                                  /* an impulse at the rope's end only (so the rest of him still flails and spins) */
+                double cr = rx * ny - ry * nx, kk = pb->inv_m + pb->inv_I * cr * cr;
+                if (kk > 1e-12) { double j = -vn / kk; rb_apply(pb, nx * j, ny * j, rx, ry); }
+            }
         }
     }
 #endif
