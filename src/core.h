@@ -64,6 +64,8 @@ enum { IDM_SAY = 100, IDM_WAVE, IDM_SIT, IDM_FOLLOW, IDM_HEAD, IDM_TINY, IDM_MED
        IDM_BRING = 200, IDM_SET = 300, IDM_ACT = 400, IDM_ACC = 500, IDM_CSLOT = 600, IDM_CSIZE = 610, IDM_WEAPON = 620 };
 #define IDM_ROPE 850            /* + who: tie / untie that friend to the cursor */
 #define IDM_ROPE_CLEAR 880
+#define IDM_ROPE_LEN 890          /* + 0..4: rope length */
+#define ROPE_LENS 5
 #define IDM_CLIMB_UP 842
 #define IDM_CLIMB_DOWN 843
 enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRISE, ST_PET,
@@ -216,7 +218,7 @@ typedef struct Pet {
     Window leave_win; double leave_t;        /* window he just left: it cannot catch him for a moment */
     int climb_kind, climb_wall; Window climb_win; double climb_x, climb_gy;      /* walking to a wall to climb it (1) / to a window's edge to climb down round it (2) */
     int wh_down;                             /* on a wall: climbing DOWN to hang under the window */
-    int rope, rope_slack; double rope_len, rope_cx, rope_cy, rope_vx, rope_vy; int rope_init;                          /* tied to the cursor by a rope */
+    int rope, rope_slack; double rope_len, rope_base, rope_cx, rope_cy, rope_vx, rope_vy; int rope_init;                          /* tied to the cursor by a rope */
     double rope_x[ROPE_N], rope_y[ROPE_N], rope_ox[ROPE_N], rope_oy[ROPE_N];
     double rd_phi0, rd_ax;                   /* get-up start angle / anchor x */
     /* bubble */
@@ -2086,6 +2088,9 @@ static void rope_store(int id, const int *xy, int n)
 #endif
 static void rope_detach(Pet *p);
 static void plat_rope(int id, const int *xy, int n);      /* front-end: draw / clear friend id's rope (id -1: batch done) */
+static int g_rope_k = 2;                                   /* chosen rope length */
+static const double ROPE_MULT[ROPE_LENS] = { 0.45, 0.7, 1.0, 1.6, 2.4 };
+static const wchar_t *ROPE_LEN_NAME[ROPE_LENS] = { L"Tiny", L"Short", L"Medium", L"Long", L"Very long" };
 static int g_rope_cx, g_rope_cy;        /* where the menu was opened (the rope hangs from there) */
 static double stand_height(Pet *p);
 static void end_drag(Pet *p);
@@ -2130,7 +2135,7 @@ static void rope_attach(Pet *p, double len)
     p->walk_follow = 0; p->walk_to = -1; p->pending = 0; p->climb_kind = 0;
     p->down_x = (int)lround(p->px); p->down_y = (int)lround(p->py - stand_height(p) * 0.5); p->pressed = 0;
     begin_drag(p);
-    p->cg = 0; p->rope = 1; p->rope_len = len; p->rope_init = 0; p->rope_cx = g_rope_cx; p->rope_cy = g_rope_cy;
+    p->cg = 0; p->rope = 1; p->rope_base = len; p->rope_len = len * ROPE_MULT[g_rope_k]; p->rope_init = 0; p->rope_cx = g_rope_cx; p->rope_cy = g_rope_cy;
     if (!p->limbs) drag_limbs_on(p);
 }
 static void rope_note_click(void) { pointer_pos(&g_rope_cx, &g_rope_cy); }
@@ -2143,7 +2148,7 @@ static void rope_key(void)
         if (!p->alive || !p->pressed || !p->dragging || p->cg == 1) continue;
         if (p->rope) { rope_detach(p); return; }
         int cx, cy; pointer_pos(&cx, &cy);
-        p->rope = 1; p->rope_len = 170 * p->s; p->rope_init = 0; p->rope_cx = cx; p->rope_cy = cy; p->rope_slack = 1;
+        p->rope = 1; p->rope_base = 170 * p->s; p->rope_len = p->rope_base * ROPE_MULT[g_rope_k]; p->rope_init = 0; p->rope_cx = cx; p->rope_cy = cy; p->rope_slack = 1;
         if (!p->limbs) drag_limbs_on(p);
         say(p, L"Tied on!", 50);
         return;
@@ -3537,6 +3542,11 @@ static void handle_cmd(Pet *p, int cmd)
         else { int n = 0; for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && g_pets[i].rope) n++; rope_attach(q, (150 + 38 * (n % 6)) * q->s); }
         return;
     }
+    if (cmd >= IDM_ROPE_LEN && cmd < IDM_ROPE_LEN + ROPE_LENS) {
+        g_rope_k = cmd - IDM_ROPE_LEN; ini_put(L"General", L"rope_len", g_rope_k);
+        for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && g_pets[i].rope) { g_pets[i].rope_len = g_pets[i].rope_base * ROPE_MULT[g_rope_k]; g_pets[i].rope_init = 0; }
+        return;
+    }
     if (cmd == IDM_ROPE_CLEAR) { for (int i = 0; i < WHO_COUNT; i++) rope_detach(&g_pets[i]); return; }
 #endif
     if (cmd >= IDM_WEAPON && cmd < IDM_WEAPON + GUN_COUNT) {
@@ -3649,6 +3659,9 @@ static void core_init(void)
     g_gun_sound = ini_get(L"Gun", L"sound", 1) != 0;
 #ifdef CW_CURSOR_GRAB
     g_cgrab = ini_get(L"General", L"cursor_grab", 1) != 0;
+#ifdef CW_ROPE
+    g_rope_k = ini_get(L"General", L"rope_len", 2); if (g_rope_k < 0 || g_rope_k >= ROPE_LENS) g_rope_k = 2;
+#endif
     g_cg_next = (unsigned)(12 * TPS);                                  /* not in the first few seconds */
 #endif
 }

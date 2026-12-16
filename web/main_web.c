@@ -426,6 +426,7 @@ static Menu *rope_menu(void)
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { swprintf(buf, 128, L"%ls", CHARS[i].name); ITEM(m, buf, IDM_ROPE + i, g_pets[i].rope); any = 1; }
     if (!any) LABEL(m, L"Nobody is here");
     SEP(m);
+    { Menu *ls = mnew(); for (int k = 0; k < ROPE_LENS; k++) ITEM(ls, ROPE_LEN_NAME[k], IDM_ROPE_LEN + k, k == g_rope_k); SUB(m, L"Rope length", ls); }
     ITEM(m, L"Untie everyone", IDM_ROPE_CLEAR, 0);
     return m;
 }

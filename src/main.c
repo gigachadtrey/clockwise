@@ -599,6 +599,7 @@ static HMENU rope_menu(void)
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { AppendMenuW(m, MF_STRING | (g_pets[i].rope ? MF_CHECKED : 0), IDM_ROPE + i, CHARS[i].name); any = 1; }
     if (!any) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"Nobody is here");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    { HMENU ls = CreatePopupMenu(); for (int k = 0; k < ROPE_LENS; k++) AppendMenuW(ls, MF_STRING | (k == g_rope_k ? MF_CHECKED : 0), IDM_ROPE_LEN + k, ROPE_LEN_NAME[k]); AppendMenuW(m, MF_POPUP, (UINT_PTR)ls, L"Rope length"); }
     AppendMenuW(m, MF_STRING, IDM_ROPE_CLEAR, L"Untie everyone");
     return m;
 }

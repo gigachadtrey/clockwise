@@ -614,6 +614,7 @@ static NSMenu *rope_menu(void)
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead) { add_item(m, wstr(CHARS[i].name), IDM_ROPE + i, g_pets[i].rope); any = 1; }
     if (!any) add_item(m, @"Nobody is here", 0, 0);
     add_sep(m);
+    { NSMenu *ls = new_menu(); for (int k = 0; k < ROPE_LENS; k++) add_item(ls, wstr(ROPE_LEN_NAME[k]), IDM_ROPE_LEN + k, k == g_rope_k); add_sub(m, @"Rope length", ls); }
     add_item(m, @"Untie everyone", IDM_ROPE_CLEAR, 0);
     return m;
 }
