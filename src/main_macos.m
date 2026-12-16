@@ -789,7 +789,7 @@ static void poll_pointer(void)
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];
         if (!p->alive || !p->pdat) continue;
-        BOOL through = !(p == over || p->pressed || p->dragging || g_fire_who == i);
+        BOOL through = !(p == over || p->pressed || (p->dragging && !p->rope && p->cg != 1) || g_fire_who == i);   /* (a friend on a rope or hanging from the pointer only takes clicks on his own pixels) */
         if (PANEL(PW(p)->wnd).ignoresMouseEvents != through) PANEL(PW(p)->wnd).ignoresMouseEvents = through;
     }
     if (over && !down && (x != lx || y != ly)) rub(over, x, y);
