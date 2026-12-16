@@ -187,7 +187,7 @@ static void plat_present(Pet *p, const uint32_t *bits, int W, int H, int x, int 
     panel.alphaValue = (alpha < 0 ? 0 : alpha > 255 ? 255 : alpha) / 255.0;
 }
 /* ------------------------------------------------------------------ rope overlay: one click-through panel over every screen */
-@interface CWRopeView : NSView { @public int n[WHO_COUNT]; CGPoint pt[WHO_COUNT][ROPE_N]; }
+@interface CWRopeView : NSView { @public int n[ROPE_IDS]; CGPoint pt[ROPE_IDS][ROPE_N]; }
 @end
 @implementation CWRopeView
 - (BOOL)isFlipped { return NO; }
@@ -196,8 +196,16 @@ static void plat_present(Pet *p, const uint32_t *bits, int W, int H, int x, int 
     (void)r;
     CGContextRef g = NSGraphicsContext.currentContext.CGContext;
     CGContextSetLineCap(g, kCGLineCapRound); CGContextSetLineJoin(g, kCGLineJoinRound);
-    for (int i = 0; i < WHO_COUNT; i++) {
+    for (int i = 0; i < ROPE_IDS; i++) {
         if (!n[i]) continue;
+        if (i >= WHO_COUNT + FX_BEAMS) { CGContextSetRGBFillColor(g, 0.59, 0.52, 0.44, 1); for (int k = 0; k < n[i]; k++) CGContextFillEllipseInRect(g, CGRectMake(pt[i][k].x - 2, pt[i][k].y - 2, 4, 4)); continue; }
+        if (i >= WHO_COUNT) {
+            for (int pass = 0; pass < 2; pass++) {
+                if (!pass) CGContextSetRGBStrokeColor(g, 1, 0.08, 0.08, 0.95); else CGContextSetRGBStrokeColor(g, 1, 0.88, 0.84, 1);
+                CGContextSetLineWidth(g, pass ? 2 : 6); CGContextBeginPath(g); CGContextMoveToPoint(g, pt[i][0].x, pt[i][0].y); CGContextAddLineToPoint(g, pt[i][1].x, pt[i][1].y); CGContextStrokePath(g);
+            }
+            continue;
+        }
         for (int pass = 0; pass < 2; pass++) {
             CGContextSetStrokeColorSpace(g, CGColorSpaceCreateDeviceRGB());
             if (pass == 0) CGContextSetRGBStrokeColor(g, 0.23, 0.16, 0.08, 1); else CGContextSetRGBStrokeColor(g, 0.78, 0.60, 0.32, 1);
@@ -218,7 +226,7 @@ static void plat_rope(int id, const int *xy, int cnt)
     if (id < 0) {
         if (!g_rope_dirty) return;
         g_rope_dirty = 0;
-        int any = 0; for (int i = 0; i < WHO_COUNT; i++) if (g_rope_view && g_rope_view->n[i]) any = 1;
+        int any = 0; for (int i = 0; i < ROPE_IDS; i++) if (g_rope_view && g_rope_view->n[i]) any = 1;
         if (g_rope_panel) { if (any) { [g_rope_panel orderFrontRegardless]; [g_rope_view setNeedsDisplay:YES]; } else [g_rope_panel orderOut:nil]; }
         return;
     }
@@ -511,6 +519,12 @@ static NSData *make_bang(int kind)
     }
     return data;
 }
+static void plat_evil_sound(int which)
+{
+    static NSSound *s[2];
+    if (!s[which]) s[which] = [[NSSound alloc] initWithData:which ? [NSData dataWithBytes:EVIL_LASER length:sizeof EVIL_LASER] : [NSData dataWithBytes:EVIL_VOICE length:sizeof EVIL_VOICE]];
+    [s[which] stop]; [s[which] play];
+}
 static void plat_shot_sound(int weapon)
 {
     if (!g_gun_sound || !g_snd[weapon]) return;
@@ -656,6 +670,7 @@ static NSMenu *accessories_menu(Pet *p)
         add_item(cm, @"Remove custom image", IDM_CUSTOM_DEL, 0);
     }
     add_sub(am, @"Custom image", cm);
+    add_item(am, @"Evil Gotham", IDM_EVIL, p->evil);
     add_item(am, @"Take everything off", IDM_ACC_CLEAR, 0);
     return am;
 }

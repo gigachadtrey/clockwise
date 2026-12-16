@@ -26,6 +26,12 @@
 #include "physics.h"
 #include "sprites.h"
 #include "lines.h"
+#include "evil_data.h"     /* the Evil Gotham hat: tools/evil_render.m */
+#define IDM_EVIL 900
+#define FX_BEAMS 2
+#define FX_IDS (FX_BEAMS + 12)
+#define ROPE_IDS (WHO_COUNT + FX_IDS)   /* overlay slots: ropes, then laser beams, then dust */
+static void plat_evil_sound(int which);        /* 0 the voice line, 1 the laser */
 #include "wear.h"
 #include "gore.h"
 
@@ -103,6 +109,24 @@ static const CharDef CHARS[WHO_COUNT] = {
     { L"Dew", SET_DEW, CHAR_LINES(DW) },
     { L"Maxi", SET_MAXI, CHAR_LINES(MX) },
 };
+static const wchar_t *EVIL_LINES[WHO_COUNT] = {
+    L"i'm j,ust a ch,ill g,uy wh,o c,an im,prove y,our ch,ess g,ame.",
+    L"im just a chill guy who can improve ur chess game lol",
+    L"...i'm just a chill guy who can improve your chess game.",
+    L"im just a chill guy who can improve your chess game!! hehe",
+    L"...im just a chill guy. i can improve your chess game.",
+    L"hmph. i'm just a chill guy who can improve your chess game.",
+    L"i'm just a chill guy who can improve your chess game :3",
+    L"hehe~ i'm just a chill guy who can improve your chess game~",
+    L"huh? im just a chill guy... who can improve your chess game",
+    L"bro im just a chill guy who can improve your chess game",
+    L"bro im just a chill guy who can improve your chess game lowkey",
+    L"bonjour... im just a chill guy who can improve your chess game...",
+    L"I'm just a chill guy who can improve your chess game! In RockOS!",
+    L"Well, I'm just a chill guy who can improve your chess game. よろしく！",
+    L"Im just a chill guy who can improve your chess game. See",
+    L"im just a chill guy who can improve your chess game, dumbass",
+    L"Hallå! I'm just a chill guy who can improve your Schack game." };
 static int rnd(int a, int b) { return a + rand() % (b - a + 1); }
 static const wchar_t *pick(Lines l) { return l.v[rand() % l.n]; }
 
@@ -245,12 +269,17 @@ typedef struct Pet {
     /* grabbing the real cursor: cg 1 = hanging from it, 2 = running off with it */
     int cg, cg_ph, cg_mode, cg_rev, cg_lx, cg_ly, cg_dir[2];
     double cg_t, cg_dur, cg_rt, cg_flip;
+    int evil;                                /* wearing the Evil Gotham head */
 } Pet;
 
 static int work_l, work_t, work_r = 1920, work_b = 1040;     /* default work area (the platform keeps it current) */
 static double g_size = 0.72;
 static int g_debug;
 static Pet g_pets[WHO_COUNT];
+static unsigned g_zapq;                                 /* friends touched this frame, to be zapped */
+static Pet *evil_wearer(void) { for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && !g_pets[i].dead && g_pets[i].evil && g_pets[i].st != ST_BYE) return &g_pets[i]; return NULL; }
+/* somebody touched / picked up / told this friend something: whoever wears the head zaps them */
+static void evil_touch(Pet *p) { if (p->alive && !p->evil && !p->popping && p->st != ST_BYE && evil_wearer()) g_zapq |= 1u << p->who; }
 static uint32_t *g_words[SET_COUNT];
 static unsigned g_frame;
 static int g_gun, g_weapon, g_gun_sound = 1;
@@ -308,7 +337,19 @@ static void acc_rebuild(Pet *p)
         RSprite *w = &p->wear[k];
         free(w->px); memset(w, 0, sizeof(*w));
         p->wear_kind[k] = -1;
-        if (p->cworn && p->cslot == k && p->cimg) {
+        if (p->evil && k != SLOT_NECK) {
+            if (k == SLOT_HEAD) {                          /* a whole head over his own, centred on it */
+                double kk = r_px * 2.6 / EVIL_W; int dw = (int)(EVIL_W * kk + 0.5), dh = (int)(EVIL_H * kk + 0.5);
+                if (dw < 1) dw = 1;
+                if (dh < 1) dh = 1;
+                Taps *tx = (Taps *)malloc(sizeof(Taps) * dw), *ty = (Taps *)malloc(sizeof(Taps) * dh);
+                make_taps(EVIL_W, dw, tx); make_taps(EVIL_H, dh, ty);
+                w->px = scale_img((uint32_t *)EVIL_PX, EVIL_W, EVIL_H, dw, dh, tx, ty);
+                free(tx); free(ty);
+                w->w = dw; w->h = dh; w->ax = dw * 0.5f; w->ay = dh * 0.47f; p->wear_kind[k] = 9;
+                wear_set_axis(w);
+            }
+        } else if (p->cworn && p->cslot == k && p->cimg) {
             static const double sz[3] = { 1.7, 2.5, 3.5 };
             double target_w = r_px * sz[p->csize < 0 || p->csize > 2 ? 1 : p->csize];
             double kk = target_w / p->cimg_w;
@@ -368,6 +409,7 @@ static void acc_save(Pet *p)
     ini_put(sec, L"custom_slot", p->cslot);
     ini_put(sec, L"custom_size", p->csize);
     ini_put(sec, L"custom_on", p->cworn);
+    ini_put(sec, L"evil", p->evil);
 }
 static void acc_load(Pet *p)
 {
@@ -380,6 +422,7 @@ static void acc_load(Pet *p)
         for (int i = 0; b[0] && i < ACC_COUNT; i++) if (!wcscmp(b, cw_acc[i].name) && cw_acc[i].slot == k) p->acc[k] = i;
     }
     p->cslot = ini_get(sec, L"custom_slot", SLOT_HEAD); p->csize = ini_get(sec, L"custom_size", 1); p->cworn = ini_get(sec, L"custom_on", 0);
+    p->evil = ini_get(sec, L"evil", 0) != 0;
     if (p->cslot < 0 || p->cslot >= SLOT_COUNT) p->cslot = SLOT_HEAD;
     ini_gets(sec, L"custom", p->cpath, 260);
     if (p->cpath[0]) p->cimg = plat_load_image(p->cpath, &p->cimg_w, &p->cimg_h);
@@ -1866,6 +1909,7 @@ static void catch_in_air(Pet *p)
 
 static void begin_drag(Pet *p)
 {
+    evil_touch(p);
     if (p->rb_on && (p->st == ST_FALL || p->st == ST_RAGDOLL || p->st == ST_WHANG || p->st == ST_EDGE)) { catch_in_air(p); return; }
     p->dragging = 1;
     p->popping = p->jumping = 0;
@@ -2044,10 +2088,16 @@ static void rope_over(uint32_t *px, int W, int H, int x, int y, double cov, int 
     if (na > 255) na = 255;
     px[(size_t)y * W + x] = ((uint32_t)na << 24) | ((uint32_t)nr << 16) | ((uint32_t)ng << 8) | (uint32_t)nb;
 }
-static void rope_paint(uint32_t *px, int W, int H, int ox, int oy, const int *xy, int n)
+static void rope_paint(uint32_t *px, int W, int H, int ox, int oy, const int *xy, int n, int id)
 {
+    if (id >= WHO_COUNT + FX_BEAMS) {                                    /* dust */
+        for (int k = 0; k < n; k++) for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++)
+            rope_over(px, W, H, xy[k * 2] - ox + x, xy[k * 2 + 1] - oy + y, 2.4 - sqrt((double)(x * x + y * y)), 150, 132, 112);
+        return;
+    }
+    int beam = id >= WHO_COUNT;
     for (int pass = 0; pass < 2; pass++) {
-        double rad = pass == 0 ? 3.2 : 2.0; int cr = pass == 0 ? 59 : 199, cg = pass == 0 ? 41 : 154, cb = pass == 0 ? 20 : 82;
+        double rad = pass == 0 ? 3.2 : (beam ? 1.3 : 2.0); int cr = beam ? 255 : pass == 0 ? 59 : 199, cg = beam ? (pass ? 225 : 20) : pass == 0 ? 41 : 154, cb = beam ? (pass ? 215 : 20) : pass == 0 ? 20 : 82;
         for (int k = 0; k + 1 < n; k++) {
             double ax = xy[k * 2] - ox, ay = xy[k * 2 + 1] - oy, bx = xy[k * 2 + 2] - ox, by = xy[k * 2 + 3] - oy;
             int x0 = (int)floor(fmin(ax, bx) - rad - 1), x1 = (int)ceil(fmax(ax, bx) + rad + 1), y0 = (int)floor(fmin(ay, by) - rad - 1), y1 = (int)ceil(fmax(ay, by) + rad + 1);
@@ -2059,6 +2109,7 @@ static void rope_paint(uint32_t *px, int W, int H, int ox, int oy, const int *xy
             }
         }
     }
+    if (beam) return;
     double hx = xy[0] - ox, hy = xy[1] - oy;                              /* the hook on the cursor end */
     for (int y = (int)hy - 7; y <= (int)hy + 7; y++) for (int x = (int)hx - 7; x <= (int)hx + 7; x++) {
         double d = sqrt((x + 0.5 - hx) * (x + 0.5 - hx) + (y + 0.5 - hy) * (y + 0.5 - hy));
@@ -2066,12 +2117,12 @@ static void rope_paint(uint32_t *px, int W, int H, int ox, int oy, const int *xy
     }
 }
 typedef struct { int n; int xy[ROPE_N * 2]; } RopeDraw;
-static RopeDraw g_rd[WHO_COUNT];
+static RopeDraw g_rd[ROPE_IDS];
 /* the bounding box of everything to draw (false: nothing) */
 static int rope_bbox(int *bx0, int *by0, int *bx1, int *by1)
 {
     int any = 0;
-    for (int i = 0; i < WHO_COUNT; i++) for (int k = 0; k < g_rd[i].n; k++) {
+    for (int i = 0; i < ROPE_IDS; i++) for (int k = 0; k < g_rd[i].n; k++) {
         int x = g_rd[i].xy[k * 2], y = g_rd[i].xy[k * 2 + 1];
         if (!any) { *bx0 = *bx1 = x; *by0 = *by1 = y; any = 1; }
         if (x < *bx0) *bx0 = x; if (x > *bx1) *bx1 = x; if (y < *by0) *by0 = y; if (y > *by1) *by1 = y;
@@ -2081,7 +2132,7 @@ static int rope_bbox(int *bx0, int *by0, int *bx1, int *by1)
 }
 static void rope_store(int id, const int *xy, int n)
 {
-    if (id < 0 || id >= WHO_COUNT) return;
+    if (id < 0 || id >= ROPE_IDS) return;
     g_rd[id].n = n > ROPE_N ? ROPE_N : n;
     if (n) memcpy(g_rd[id].xy, xy, (size_t)g_rd[id].n * 2 * sizeof(int));
 }
@@ -2817,6 +2868,7 @@ static void edge_frame(Pet *p)
 static void poke(Pet *p)
 {
     if (p->st == ST_BYE) return;
+    evil_touch(p);
     if (p->st == ST_SIT && p->sit_sleep) { p->sit_sleep = 0; say(p, pick(CHARS[p->who].wake), 80); set_state(p, ST_STAND, 60); return; }
     if (p->st == ST_RAGDOLL || p->st == ST_GETUP || p->st == ST_WHANG || p->st == ST_EDGE || p->partner >= 0) { say(p, pick(CHARS[p->who].click), 50); return; }
     say(p, pick(CHARS[p->who].click), p->st == ST_FALL ? 50 : 60);
@@ -2838,6 +2890,7 @@ static void rub(Pet *p, int cx, int cy)
     if (p->rub_rev >= 2 && p->rub_dist > 30 * p->s) {
         if (p->st != ST_PET) {
             if (p->st == ST_SIT && p->sit_sleep) p->sit_sleep = 0;
+            evil_touch(p);
             set_state(p, ST_PET, 0); p->pet_say_t = 0;
             say(p, pick(CHARS[p->who].pet), 70);
         }
@@ -3584,8 +3637,14 @@ static void handle_cmd(Pet *p, int cmd)
     if (cmd == IDM_REVIVE) { revive(p); return; }
     if (cmd == IDM_PATCH) { patch_up(p); return; }
     int wardrobe = (cmd >= IDM_ACC && cmd < IDM_ACC + ACC_COUNT) || (cmd >= IDM_CSLOT && cmd < IDM_CSIZE + 3) ||
-                   cmd == IDM_ACC_CLEAR || cmd == IDM_CUSTOM_DEL;
+                   cmd == IDM_ACC_CLEAR || cmd == IDM_CUSTOM_DEL || cmd == IDM_EVIL;
     if (p->dead && cmd != IDM_BYE_ONE && !wardrobe) return;
+    if (cmd == IDM_EVIL) {
+        p->evil = !p->evil; acc_rebuild(p); acc_save(p);
+        if (p->evil) { say(p, EVIL_LINES[p->who], 130); plat_evil_sound(0); }
+        return;
+    }
+    if (!wardrobe && cmd != IDM_BYE_ONE) evil_touch(p);
     if (cmd >= IDM_ACT && cmd < IDM_ACT + WHO_COUNT * 4) {
         int other = (cmd - IDM_ACT) / 4, kind = (cmd - IDM_ACT) % 4;
         static const int its[4] = { IT_TALK, IT_HUG, IT_TAG, IT_WAVE };
@@ -3616,7 +3675,7 @@ static void handle_cmd(Pet *p, int cmd)
     switch (cmd) {
     case IDM_ACC_CLEAR:
         for (int k = 0; k < SLOT_COUNT; k++) p->acc[k] = -1;
-        p->cworn = 0;
+        p->cworn = 0; p->evil = 0;
         acc_rebuild(p); acc_save(p);
         break;
     case IDM_CUSTOM_DEL:
@@ -3670,6 +3729,57 @@ static void core_init(void)
 #endif
 }
 
+/* ------------------------------------------------------------------ Evil Gotham: laser eyes, then dust on the wind */
+#ifdef CW_ROPE
+#define DUST_N ((FX_IDS - FX_BEAMS) * ROPE_N)
+static struct { float x, y, vx, vy; int life; } g_dust[DUST_N];
+static int g_beam_t, g_beam[2][4], g_fx_on;
+static void zap(Pet *w, Pet *v)
+{
+    double hx, hy, tx, ty; head_center(w, &hx, &hy); head_center(v, &tx, &ty);
+    double k = FS(w)->acc_r10 * 0.1 * w->s * 2.6 / 350.0;           /* screen px per picture px */
+    for (int e = 0; e < 2; e++) {
+        g_beam[e][0] = (int)lround(hx + (e ? 68 : -70) * k); g_beam[e][1] = (int)lround(hy - 28 * k);
+        g_beam[e][2] = (int)lround(tx + (e ? 3 : -3) * v->s); g_beam[e][3] = (int)lround(ty + 8 * v->s);
+    }
+    g_beam_t = 14;
+    double hw = half_w(v), ht = stand_height(v);
+    for (int i = 0; i < DUST_N; i++) {
+        double x = v->px + rnd(-100, 100) * 0.01 * hw, y = v->py - rnd(0, 100) * 0.01 * ht;
+        if (v->rb_on && v->nrb > 0) { RBody *b = &v->rb[i % v->nrb]; x = b->x + rnd(-50, 50) * 0.008 * b->sw; y = b->y + rnd(-50, 50) * 0.008 * b->sh; }
+        g_dust[i].x = (float)x; g_dust[i].y = (float)y;
+        g_dust[i].vx = (float)(rnd(20, 420) * v->s); g_dust[i].vy = (float)(rnd(-160, 60) * v->s);
+        g_dust[i].life = rnd(25, 75);
+    }
+    plat_evil_sound(1);
+    despawn(v);
+}
+static void fx_frame(void)
+{
+    for (int i = 0; g_zapq && i < WHO_COUNT; i++) if (g_zapq & (1u << i)) {
+        g_zapq &= ~(1u << i);
+        Pet *w = evil_wearer();
+        if (w && g_pets[i].alive && !g_pets[i].evil) zap(w, &g_pets[i]);
+    }
+    int any = g_beam_t > 0;
+    if (g_beam_t > 0) g_beam_t--;
+    for (int e = 0; e < FX_BEAMS; e++) if (any) plat_rope(WHO_COUNT + e, g_beam_t > 0 ? g_beam[e] : NULL, g_beam_t > 0 ? 2 : 0);
+    int live = 0;
+    for (int b = 0; b < FX_IDS - FX_BEAMS; b++) {
+        int xy[ROPE_N * 2], n = 0;
+        for (int k = 0; k < ROPE_N; k++) {
+            int i = b * ROPE_N + k;
+            if (g_dust[i].life <= 0) continue;
+            g_dust[i].life--; g_dust[i].vx += 9.0f; g_dust[i].vy += (float)(rnd(-14, 16));
+            g_dust[i].x += g_dust[i].vx * (float)FRAME_DT; g_dust[i].y += g_dust[i].vy * (float)FRAME_DT;
+            xy[n * 2] = (int)lround(g_dust[i].x); xy[n * 2 + 1] = (int)lround(g_dust[i].y); n++; live = 1;
+        }
+        if (g_fx_on) plat_rope(WHO_COUNT + FX_BEAMS + b, n ? xy : NULL, n); else if (n) { plat_rope(WHO_COUNT + FX_BEAMS + b, xy, n); }
+    }
+    g_fx_on = live;
+}
+#endif
+
 /* one 60 Hz frame for everyone. legacy: a 30 ms behaviour tick is due too; refreshed: the window list is new */
 static void core_frame(int legacy, int refreshed)
 {
@@ -3699,6 +3809,7 @@ static void core_frame(int legacy, int refreshed)
                 plat_rope(i, xy, ROPE_N); on[i] = 1;
             } else if (on[i]) { plat_rope(i, NULL, 0); on[i] = 0; }
         }
+        fx_frame();
         plat_rope(-1, NULL, 0);                                           /* end of batch: redraw */
     }
 #endif

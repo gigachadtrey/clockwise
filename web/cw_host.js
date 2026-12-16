@@ -83,6 +83,8 @@ Module.cw = (function () {
   function drawRopes() {
     for (var k in ropes) {
       var p = ropes[k], w = Math.max(2, Math.round(3 * Math.max(1, dpr)));
+      if (+k >= 1002) { cx.fillStyle = '#968470'; for (var d = 0; d < p.length; d++) cx.fillRect(p[d][0] - 2, p[d][1] - 2, 4, 4); continue; }
+      if (+k >= 1000) { cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(p[0][0], p[0][1]); cx.lineTo(p[1][0], p[1][1]); cx.strokeStyle = '#ff1414'; cx.lineWidth = w * 2; cx.stroke(); cx.strokeStyle = '#ffe0d6'; cx.lineWidth = w * 0.7; cx.stroke(); continue; }
       cx.lineCap = 'round'; cx.lineJoin = 'round';
       cx.beginPath(); cx.moveTo(p[0][0], p[0][1]);
       for (var i = 1; i < p.length - 1; i++) { var mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2; cx.quadraticCurveTo(p[i][0], p[i][1], mx, my); }

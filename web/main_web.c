@@ -37,7 +37,13 @@ EM_JS(void, js_pick_image, (int who), { Module.cw.pickImage(who); });
 EM_JS(void, js_cursor, (int kind), { Module.cw.cursor(kind); });
 EM_JS(void, js_quit, (void), { Module.cw.quit(); });
 EM_JS(void, js_rope, (int id, const int *xy, int n), { if (id >= 0) Module.cw.rope(id, xy, n); });
-static void plat_rope(int id, const int *xy, int n) { js_rope(id, xy, n); }
+static void plat_rope(int id, const int *xy, int n) { if (id >= WHO_COUNT) id += 1000 - WHO_COUNT; js_rope(id, xy, n); }
+static void plat_evil_sound(int which)
+{
+    static int up[2];
+    if (!up[which]) { js_sound_load(GUN_COUNT + which, which ? EVIL_LASER : EVIL_VOICE, which ? (int)sizeof EVIL_LASER : (int)sizeof EVIL_VOICE); up[which] = 1; }
+    js_sound_play(GUN_COUNT + which);
+}
 
 /* ------------------------------------------------------------------ text */
 static void wc2u8(const wchar_t *w, char *o, int cap)
@@ -460,6 +466,7 @@ static Menu *accessories_menu(Pet *p)
         ITEM(cm, L"Remove custom image", IDM_CUSTOM_DEL, 0);
     }
     SUB(am, L"Custom image", cm);
+    ITEM(am, L"Evil Gotham", IDM_EVIL, p->evil);
     ITEM(am, L"Take everything off", IDM_ACC_CLEAR, 0);
     return am;
 }

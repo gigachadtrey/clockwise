@@ -580,6 +580,22 @@ static void sound_init(void)
     }
 }
 static void sound_cleanup(void) { for (int k = 0; k < GUN_COUNT; k++) if (g_snd_path[k][0]) unlink(g_snd_path[k]); }
+static void plat_evil_sound(int which)
+{
+    char path[256]; const char *rt = getenv("XDG_RUNTIME_DIR");
+    snprintf(path, sizeof path, "%s/clockwise-%ld-evil%d.wav", (rt && *rt) ? rt : "/tmp", (long)getuid(), which);
+    if (access(path, R_OK) != 0) {
+        FILE *f = fopen(path, "wb"); if (!f) return;
+        fwrite(which ? EVIL_LASER : EVIL_VOICE, 1, which ? sizeof EVIL_LASER : sizeof EVIL_VOICE, f); fclose(f);
+    }
+    if (fork() != 0) return;
+    int nul = open("/dev/null", O_WRONLY);
+    if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+    execlp("paplay", "paplay", path, (char *)NULL);
+    execlp("pw-play", "pw-play", path, (char *)NULL);
+    execlp("aplay", "aplay", "-q", path, (char *)NULL);
+    _exit(0);
+}
 static void plat_shot_sound(int weapon)
 {
     static unsigned last;
@@ -777,7 +793,7 @@ static void plat_rope(int id, const int *xy, int n)
     }
     if (W * H > g_rope_cap) { free(g_rope_bits); g_rope_cap = W * H + 20000; g_rope_bits = (uint32_t *)malloc((size_t)g_rope_cap * 4); if (!g_rope_bits) { g_rope_cap = 0; return; } }
     memset(g_rope_bits, 0, (size_t)W * H * 4);
-    for (int i = 0; i < WHO_COUNT; i++) if (g_rd[i].n > 1) rope_paint(g_rope_bits, W, H, x0, y0, g_rd[i].xy, g_rd[i].n);
+    for (int i = 0; i < ROPE_IDS; i++) if (g_rd[i].n > 0) rope_paint(g_rope_bits, W, H, x0, y0, g_rd[i].xy, g_rd[i].n, i);
     XMoveResizeWindow(dpy, g_rope_wnd, x0, y0, (unsigned)W, (unsigned)H);
     if (!g_rope_map) { XMapRaised(dpy, g_rope_wnd); g_rope_map = 1; }
     put_bits(g_rope_wnd, g_rope_bits, W, H, 0, 0, W, H);
@@ -831,6 +847,7 @@ static Menu *accessories_menu(Pet *p)
         ITEM(cm, L"Remove custom image", IDM_CUSTOM_DEL, 0);
     }
     SUB(am, L"Custom image", cm);
+    ITEM(am, L"Evil Gotham", IDM_EVIL, p->evil);
     ITEM(am, L"Take everything off", IDM_ACC_CLEAR, 0);
     return am;
 }

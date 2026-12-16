@@ -462,6 +462,7 @@ static BYTE *make_bang(int kind)
     }
     return buf;
 }
+static void plat_evil_sound(int which) { PlaySoundW((LPCWSTR)(which ? EVIL_LASER : EVIL_VOICE), NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT); }
 static void plat_shot_sound(int weapon)
 {
     if (g_gun_sound && g_snd[weapon]) PlaySoundW((LPCWSTR)g_snd[weapon], NULL, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
@@ -585,7 +586,7 @@ static void plat_rope(int id, const int *xy, int n)
         g_rope_bits = (uint32_t *)bits; g_rope_old = (HBITMAP)SelectObject(g_rope_dc, g_rope_dib);
     }
     memset(g_rope_bits, 0, (size_t)g_rope_cw * g_rope_ch * 4);
-    for (int i = 0; i < WHO_COUNT; i++) if (g_rd[i].n > 1) rope_paint(g_rope_bits, g_rope_cw, g_rope_ch, x0, y0, g_rd[i].xy, g_rd[i].n);
+    for (int i = 0; i < ROPE_IDS; i++) if (g_rd[i].n > 0) rope_paint(g_rope_bits, g_rope_cw, g_rope_ch, x0, y0, g_rd[i].xy, g_rd[i].n, i);
     POINT dst = { x0, y0 }, src = { 0, 0 }; SIZE sz = { W, H };
     BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
     GdiFlush();
@@ -641,6 +642,7 @@ static HMENU accessories_menu(Pet *p)
         AppendMenuW(cm, MF_STRING, IDM_CUSTOM_DEL, L"Remove custom image");
     }
     AppendMenuW(am, MF_POPUP, (UINT_PTR)cm, L"Custom image");
+    AppendMenuW(am, MF_STRING | (p->evil ? MF_CHECKED : 0), IDM_EVIL, L"Evil Gotham");
     AppendMenuW(am, MF_STRING, IDM_ACC_CLEAR, L"Take everything off");
     return am;
 }
