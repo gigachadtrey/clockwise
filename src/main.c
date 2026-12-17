@@ -7,6 +7,7 @@
  *   Click = poke, drag = pick up (throw by letting go mid-swing), rub over the head = pet, double-click = hop.
  *   Settings, outfits and physics toys are saved in %APPDATA%\ClockwiseFamily\settings.ini.
  */
+#define _WIN32_WINNT 0x0A00
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
@@ -46,7 +47,7 @@ static int adopt_art(const unsigned char *d, size_t n, int copy)
 static int load_art(void)
 {
     /* 1: the art is built into the exe as resource 100 (RCDATA) - the normal case */
-    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(100), RT_RCDATA);
+    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(100), MAKEINTRESOURCEW(10));
     if (r) {
         HGLOBAL g = LoadResource(NULL, r); DWORD sz = SizeofResource(NULL, r);
         if (g && adopt_art((const unsigned char *)LockResource(g), sz, 0)) return 1;
