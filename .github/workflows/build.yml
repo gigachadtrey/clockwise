@@ -6,21 +6,30 @@ on:
 
 jobs:
   windows:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install MinGW-w64
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
-      - name: Build Clockwise.exe
-        run: sh build.sh
+      - name: Install llvm-mingw (x64 and ARM64 compilers)
+        run: |
+          curl -fsSL https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz | tar -xJ -C ..
+          echo "$PWD/../llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Build x64 and ARM64
+        run: |
+          for arch in x86_64:x64 aarch64:arm64; do
+            t=${arch%:*}-w64-mingw32; n=${arch#*:}
+            $t-windres res/app.rc -O coff -o app_res.o
+            $t-clang -O2 -s -static src/main.c src/frames_data.c src/puff.c app_res.o -o Clockwise.exe -mwindows \
+              -luser32 -lgdi32 -lshell32 -ldwmapi -lcomdlg32 -lwinmm -lgdiplus -lshcore
+            zip -q Clockwise-windows-$n.zip Clockwise.exe CREDITS.txt
+            rm Clockwise.exe app_res.o
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Clockwise-Windows
-          path: |
-            Clockwise.exe
+          path: Clockwise-windows-*.zip
 
   linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install build packages
@@ -43,12 +52,14 @@ jobs:
           wget -q https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool-x86_64.AppImage
           ARCH=x86_64 ./appimagetool-x86_64.AppImage --appimage-extract-and-run AppDir Clockwise-x86_64.AppImage
+      - name: Name the download
+        run: cp Clockwise-x86_64.AppImage Clockwise-linux-x64-debian-arch.AppImage
       - uses: actions/upload-artifact@v4
         with:
           name: Clockwise-Linux
           path: |
             Clockwise
-            Clockwise-x86_64.AppImage
+            Clockwise-linux-x64-debian-arch.AppImage
 
   macos:
     runs-on: macos-latest
@@ -57,11 +68,14 @@ jobs:
       - name: Build Clockwise.app
         run: sh build-macos.sh
       - name: Zip the app (keeps it intact)
-        run: ditto -c -k --keepParent Clockwise.app Clockwise-macOS.zip
+        run: |
+          lipo -archs Clockwise.app/Contents/MacOS/Clockwise
+          mkdir Clockwise-mac && cp -R Clockwise.app CREDITS.txt Clockwise-mac/
+          ditto -c -k Clockwise-mac Clockwise-macos-universal-intel-arm.zip
       - uses: actions/upload-artifact@v4
         with:
           name: Clockwise-macOS
-          path: Clockwise-macOS.zip
+          path: Clockwise-macos-universal-intel-arm.zip
 
   web:
     runs-on: ubuntu-latest
@@ -76,7 +90,42 @@ jobs:
         run: |
           source ../emsdk/emsdk_env.sh
           sh web/build-web.sh
+          cp CREDITS.txt web-out/ && (cd web-out && zip -qr ../Clockwise-web-wasm.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: Clockwise-Web
-          path: web-out
+          path: Clockwise-web-wasm.zip
+
+  release:                                    # pushing a v* tag publishes the Releases page
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos, web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: art
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git archive --format=zip --prefix=clockwise/ -o Clockwise-source.zip HEAD
+          cat > notes.md <<'NOTES'
+          **Clockwise is by Cici. This is a mod of it.**
+
+          | You have | Download |
+          |---|---|
+          | Windows (Intel/AMD) | Clockwise-windows-x64.zip |
+          | Windows on ARM | Clockwise-windows-arm64.zip |
+          | Mac (Intel or Apple Silicon) | Clockwise-macos-universal-intel-arm.zip |
+          | Linux x64 (Debian, Arch and others) | Clockwise-linux-x64-debian-arch.AppImage |
+          | Web (WASM) | Clockwise-web-wasm.zip |
+          | Source code, all platforms | Clockwise-source.zip |
+
+          Linux: `chmod +x` the AppImage, then run it. Mac: the app is not notarized, so the first time right-click it and choose Open (or allow it in System Settings, Privacy & Security).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --title "Clockwise (mod) $GITHUB_REF_NAME" --notes-file notes.md \
+            art/Clockwise-windows-*.zip art/Clockwise-macos-*.zip art/Clockwise-linux-*.AppImage art/Clockwise-web-wasm.zip Clockwise-source.zip
