@@ -73,9 +73,10 @@ enum { IDM_SAY = 100, IDM_WAVE, IDM_SIT, IDM_FOLLOW, IDM_HEAD, IDM_TINY, IDM_MED
 #define IDM_ROPE_LEN 890          /* + 0..4: rope length */
 #define ROPE_LENS 5
 #define IDM_CLIMB_UP 842
+#define IDM_GROUP 901        /* start a group event */
 #define IDM_CLIMB_DOWN 843
 enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRISE, ST_PET,
-       ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY };
+       ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY, ST_EVENT };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
    with one arm raised. They keep the head and torso of the standing pose, so head / joint tables are the standing ones. */
 #define XF_COUNT 7
@@ -270,6 +271,8 @@ typedef struct Pet {
     int cg, cg_ph, cg_mode, cg_rev, cg_lx, cg_ly, cg_dir[2];
     double cg_t, cg_dur, cg_rt, cg_flip;
     int evil;                                /* wearing the Evil Gotham head */
+    int act, act_t, act_n, act_dir; double act_x;          /* ST_EVENT: what he is doing (events.h) */
+    int pounce, pounce_who, chain;           /* jumping at a friend (1 tackle, 2 leapfrog, 3 hug); window hops left */
 } Pet;
 
 static int work_l, work_t, work_r = 1920, work_b = 1040;     /* default work area (the platform keeps it current) */
@@ -1208,7 +1211,7 @@ static void bleed_tick(Pet *p);
 static void body_box(Pet *p, double *mnx, double *mny, double *mxx, double *mxy);
 
 /* ------------------------------------------------------------------ behaviour */
-static const char *st_names[] = { "STAND", "WALK", "SIT", "FALL", "LAND", "DRAG", "WAVE", "SURPRISE", "PET", "CROUCH", "BYE", "RAGDOLL", "GETUP", "WHANG", "EDGE", "TALK", "HUG", "CHASE", "FLEE", "CARRY" };
+static const char *st_names[] = { "STAND", "WALK", "SIT", "FALL", "LAND", "DRAG", "WAVE", "SURPRISE", "PET", "CROUCH", "BYE", "RAGDOLL", "GETUP", "WHANG", "EDGE", "TALK", "HUG", "CHASE", "FLEE", "CARRY", "EVENT" };
 static void set_state(Pet *p, int s, int dur)
 {
     if (g_debug && p->st != s)
@@ -1217,12 +1220,13 @@ static void set_state(Pet *p, int s, int dur)
                 p->angle, p->angvel, p->flight, p->tgt_kind, (unsigned long)(uintptr_t)p->plat);
     p->st = s; p->st_t = 0; p->st_dur = dur; p->hop = 0; p->pt = 0;
     if (s != ST_WALK) p->climb_kind = 0;
+    if (s != ST_CROUCH && s != ST_FALL && s != ST_LAND) { p->pounce = 0; p->chain = 0; }
 }
 static int on_ground(Pet *p)
 {
     return p->st == ST_STAND || p->st == ST_WALK || p->st == ST_SIT || p->st == ST_LAND || p->st == ST_WAVE ||
            p->st == ST_SURPRISE || p->st == ST_PET || p->st == ST_CROUCH ||
-           p->st == ST_TALK || p->st == ST_HUG || p->st == ST_CHASE || p->st == ST_FLEE;
+           p->st == ST_TALK || p->st == ST_HUG || p->st == ST_CHASE || p->st == ST_FLEE || p->st == ST_EVENT;
 }
 static int idle_for_company(Pet *p)
 {
@@ -1407,13 +1411,22 @@ static void go_hang_out(Pet *p, int other, int it)
     set_state(p, ST_WALK, 420);
 }
 
+static int try_act(Pet *p);
+static int try_pounce(Pet *p);
+static void pounce_landed(Pet *p, int kind);
+static void solo_frame(Pet *p);
+static void ev_tick(void);
+static int ev_start(Pet *near_pet, int kind);
 static void choose_next(Pet *p)
 {
     int r = rnd(0, 99);
     int other = pick_other(p);
 #ifdef CW_CURSOR_GRAB
-    if (rnd(0, 999) < 24 && try_cgrab(p)) return;                      /* now and then: leaps at the mouse pointer */
+    if (rnd(0, 999) < 130 && try_cgrab(p)) return;                      /* now and then: leaps at the mouse pointer */
 #endif
+    if (rnd(0, 99) < 14 && try_pounce(p)) return;                       /* jumps at a friend */
+    if (rnd(0, 99) < 22 && try_act(p)) return;                          /* a trick, mostly on a window */
+    if (rnd(0, 99) < 7 && try_jump(p)) { p->chain = rnd(2, 4); return; }   /* window parkour: several hops in a row */
     if (r < 24 && try_jump(p)) return;
     if (r < 31 && try_hang(p)) return;
     if (r < 36 && try_climb_wall(p, p->plat ? 2 : 1)) return;           /* walk up to a wall and climb it / go over the top edge and hang underneath */
@@ -1438,6 +1451,7 @@ static void land_soft(Pet *p, double impact)
     }
     else if (p->plat && rnd(0, 3) == 0 && p->b_life <= 0) say(p, pick(CHARS[p->who].window), 60);
     else if (impact > 1070 && rnd(0, 1)) say(p, pick(CHARS[p->who].land), 60);
+    if (p->pounce) { int k = p->pounce; p->pounce = 0; pounce_landed(p, k); }
 }
 
 /* stand on window w (0 = the desktop floor): record its live geometry */
@@ -1759,6 +1773,11 @@ static void ragdoll_frame(Pet *p)
     if (p->rest_t > 0.45 || (g_gscale > 0 && p->pt > 14.0)) {
         /* lying still: get up on whatever he is lying on */
         Window sw = st.touching && st.hit_ny < -0.5 ? hit_window(&st) : 0;
+        {   /* never teleport: stand up only on something he is really lying on */
+            double mnx, mny, mxx, mxy; body_box(p, &mnx, &mny, &mxx, &mxy);
+            if (sw) { int wl, wt, pwl, pwt; if (!live_get(sw, &wl, &wt, &pwl, &pwt) || b->y > wt + 8 * p->s) sw = 0; }
+            if (!sw && mxy < p->work_b - 40 * p->s && p->pt < 20.0) { p->rest_t = 0; return; }
+        }
         if (sit_body(p) && !p->limbs) { rb_switch_frame(p, F_FALL0); b = &p->rb[0]; }
         p->rd_phi0 = b->phi; p->rd_ax = p->px;
         attach_plat(p, sw);
@@ -2458,7 +2477,7 @@ static int try_cgrab(Pet *p)
     p->cg = 2; p->cg_mode = swing ? 1 : 2; p->cg_ph = 0; p->cg_t = 0; p->cg_rev = 0;
     p->cg_lx = cx; p->cg_ly = cy; p->cg_dir[0] = p->cg_dir[1] = 0; p->cg_rt = 0;
     p->cg_dur = 0.5 + fabs(dx) / 1800.0;                                /* flight time */
-    g_cg_next = g_tick + (unsigned)(rnd(30, 80) * TPS);               /* the next one half a minute or more later */
+    g_cg_next = g_tick + (unsigned)(rnd(8, 22) * TPS);                /* the next one a little later */
     p->walk_follow = 0; p->walk_to = -1; p->pending = 0;
     set_state(p, ST_CARRY, 0);
     p->frame = F_LAND;
@@ -2468,7 +2487,7 @@ static int try_cgrab(Pet *p)
 static void cg_done(Pet *p, int lost)
 {
     p->cg = 0;
-    g_cg_next = g_tick + (unsigned)(rnd(30, 80) * TPS);
+    g_cg_next = g_tick + (unsigned)(rnd(8, 22) * TPS);
     if (lost) {                                                         /* shaken off: he chases the pointer, annoyed */
         say(p, CG_SAY(CG_LOST), 90);
         p->walk_follow = 1; p->walk_to = -1; p->run_t = 70;
@@ -2489,7 +2508,7 @@ static void cg_swing(Pet *p)
     RBody *sb = &p->rb[0]; double sspd = hypot(sb->vx, sb->vy);
     if (lost || (p->cg_t > p->cg_dur && (sspd > 380 || p->cg_t > p->cg_dur + 3.0))) {   /* shaken off (he is flung), or he lets go at the fast part of the swing: flies off */
         end_drag(p);
-        g_cg_next = g_tick + (unsigned)(rnd(30, 80) * TPS);
+        g_cg_next = g_tick + (unsigned)(rnd(8, 22) * TPS);
         say(p, lost ? CG_SAY(CG_LOST) : CG_SAY(CG_LET), 90);
     }
 }
@@ -2898,6 +2917,7 @@ static void rub(Pet *p, int cx, int cy)
 }
 
 /* ------------------------------------------------------------------ main step */
+#include "events.h"
 static void begin_bye(Pet *p)
 {
     if (!p->alive || p->st == ST_BYE) return;
@@ -3100,7 +3120,17 @@ static void step(Pet *p)
 
     case ST_LAND:
         p->frame = F_LAND;
-        if (p->st_t >= p->st_dur) set_state(p, ST_STAND, rnd(30, 80));
+        if (p->st_t >= p->st_dur) {
+            int more = p->chain;
+            set_state(p, ST_STAND, rnd(30, 80));
+            if (more > 1 && try_jump(p)) p->chain = more - 1;
+        }
+        break;
+
+    case ST_EVENT:
+        p->act_t += p->act != ACT_GROUP;
+        if (p->act != ACT_GROUP) solo_frame(p);                  /* (group events are run by ev_tick) */
+        if (p->st == ST_EVENT && p->st_t >= p->st_dur) act_end(p);
         break;
 
     case ST_DRAG: case ST_CARRY:
@@ -3275,6 +3305,7 @@ static void pets_collide(void)
     }
     for (int a = 0; a < np; a++) for (int b = a + 1; b < np; b++) {
         PetCol *A = &pc[a], *B = &pc[b];
+        if ((A->p->pounce > 1 && A->p->pounce_who == B->p->who) || (B->p->pounce > 1 && B->p->pounce_who == A->p->who)) continue;   /* leapfrog / hug: no collision */
         if (!A->p->rb_on && !B->p->rb_on) continue;           /* two pets on their feet walk through each other */
         double maxc = 0, kx = 0, ky = 0; int touched = 0;
         for (int it = 0; it < 3; it++)
@@ -3634,6 +3665,7 @@ static void handle_cmd(Pet *p, int cmd)
         return;
     }
     if (!p || !p->alive) return;
+    if (cmd == IDM_GROUP) { if (!ev_start(p, 0)) say(p, L"need 3 of us together!", 70); return; }
     if (cmd == IDM_REVIVE) { revive(p); return; }
     if (cmd == IDM_PATCH) { patch_up(p); return; }
     int wardrobe = (cmd >= IDM_ACC && cmd < IDM_ACC + ACC_COUNT) || (cmd >= IDM_CSLOT && cmd < IDM_CSIZE + 3) ||
@@ -3792,6 +3824,7 @@ static void core_frame(int legacy, int refreshed)
         phys_frame(p);
         if (p->st == ST_BYE && p->alpha <= 0) { despawn(p); continue; }
     }
+    if (legacy) ev_tick();
     pets_collide();
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];

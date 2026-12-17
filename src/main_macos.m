@@ -691,6 +691,7 @@ static NSMenu *build_menu(Pet *p)
         add_item(m, @"Wave", IDM_WAVE, 0);
         add_item(m, @"Sit down", IDM_SIT, 0);
         add_item(m, @"Follow my cursor", IDM_FOLLOW, 0);
+        add_item(m, @"Group activity (3+ friends)", IDM_GROUP, 0);
         add_item(m, @"Jump onto a window", IDM_JUMP, 0);
         add_item(m, @"Hang from a window", IDM_HANG, 0);
         add_item(m, @"Sit on a ledge", IDM_EDGE, 0);

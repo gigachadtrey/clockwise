@@ -869,6 +869,7 @@ static Menu *build_menu(Pet *p)
         ITEM(m, L"Wave", IDM_WAVE, 0);
         ITEM(m, L"Sit down", IDM_SIT, 0);
         ITEM(m, L"Follow my cursor", IDM_FOLLOW, 0);
+        ITEM(m, L"Group activity (3+ friends)", IDM_GROUP, 0);
         ITEM(m, L"Jump onto a window", IDM_JUMP, 0);
         ITEM(m, L"Hang from a window", IDM_HANG, 0);
         ITEM(m, L"Sit on a ledge", IDM_EDGE, 0);

@@ -243,10 +243,12 @@ static inline void rb_step(RBody *bd, int nb, const RBJoint *jt, int nj, const R
             for (int b = 0; b < nb; b++) {
                 RBody *o = &bd[b];
                 int deep = -1, lo = -1, hi = -1; double dmin = 0, tlo = 1e18, thi = -1e18;
+                double slack = 0;
                 if (S->oneway) {
                     /* whole-body rule: a window top only catches a body that was entirely above it
                        a moment ago. One already partly inside the window falls through (no snap-up). */
-                    double worst = 1e18, slack = 1.5 + 1.5 * h * (fabs(o->vx) + fabs(o->vy) + fabs(o->w) * 100.0);
+                    double worst = 1e18;
+                    slack = 1.5 + 1.5 * h * (fabs(o->vx) + fabs(o->vy) + fabs(o->w) * 100.0);
                     for (int i = 0; i < o->n; i++) {
                         double t = tx * o->pwx[i] + ty * o->pwy[i];
                         if (t < S->t0 || t > S->t1) continue;
@@ -261,6 +263,9 @@ static inline void rb_step(RBody *bd, int nb, const RBJoint *jt, int nj, const R
                     if (dist >= 0) continue;
                     double t = tx * wx + ty * wy;
                     if (t < S->t0 || t > S->t1) continue;
+                    /* per point: only a point that was above this window top a moment ago is caught by it. One
+                       coming in from the side, already below the edge, passes (it must not be lifted to the top). */
+                    if (S->oneway && S->nx * o->pwx[i] + S->ny * o->pwy[i] - S->d0 < -(slack > 4 ? slack : 4)) continue;
                     if (dist < dmin) { dmin = dist; deep = i; }
                     if (t < tlo) { tlo = t; lo = i; }
                     if (t > thi) { thi = t; hi = i; }

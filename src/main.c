@@ -666,6 +666,7 @@ static void show_menu(Pet *p)
         AppendMenuW(m, MF_STRING, IDM_WAVE, L"Wave");
         AppendMenuW(m, MF_STRING, IDM_SIT, L"Sit down");
         AppendMenuW(m, MF_STRING, IDM_FOLLOW, L"Follow my cursor");
+        AppendMenuW(m, MF_STRING, IDM_GROUP, L"Group activity (3+ friends)");
         AppendMenuW(m, MF_STRING, IDM_JUMP, L"Jump onto a window");
         AppendMenuW(m, MF_STRING, IDM_HANG, L"Hang from a window");
         AppendMenuW(m, MF_STRING, IDM_EDGE, L"Sit on a ledge");
