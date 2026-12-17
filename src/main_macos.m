@@ -768,6 +768,7 @@ static NSMenu *build_menu(Pet *p)
     add_sub(m, @"Size", sz);
     add_sep(m);
     if (p) add_item(m, [@"Bye " stringByAppendingString:name], IDM_BYE_ONE, 0);
+    if (p) add_item(m, @"Bye friends (everyone but this one)", IDM_BYE_OTHERS, 0);
     add_item(m, @"Bye everyone (exit)", IDM_BYE_ALL, 0);
     return m;
 }

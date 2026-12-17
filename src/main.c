@@ -719,6 +719,7 @@ static void show_menu(Pet *p)
     AppendMenuW(m, MF_POPUP, (UINT_PTR)sz, L"Size");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     if (p) { swprintf(buf, 128, L"Bye %ls", CHARS[p->who].name); AppendMenuW(m, MF_STRING, IDM_BYE_ONE, buf); }
+    if (p) AppendMenuW(m, MF_STRING, IDM_BYE_OTHERS, L"Bye friends (everyone but this one)");
     AppendMenuW(m, MF_STRING, IDM_BYE_ALL, L"Bye everyone (exit)");
     HWND owner = p ? PW(p)->wnd : g_ctl;
     SetForegroundWindow(owner);

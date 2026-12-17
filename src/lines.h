@@ -959,10 +959,10 @@ static const wchar_t *KA_PATCH[] = { L"ありがとう！", L"谢谢你！", L"T
     L"助かりました。", L"谢谢！" };
 
 /* ============================================================ Playerz: casual, no punctuation, CEO of DEXOS; talks about Rock (RockOS) and AI stuff */
-static const wchar_t *PZ_IDLE[] = { L"It knows warrior cats", L"It knows niche fandoms", L"It got it correct", L"Singus made it", L"Who's that", L"Is that their kid", L"Rock thinks RockOS is the best OS ever", L"I asked the AI about RockOS and it was honest", L"The AI said RockOS is... interesting", L"DEXOS is better than RockOS", L"Rock told me about RockOS again", L"The AI knows more fandoms than me", L"I should ask the AI about this", L"The AI wrote half of this", L"Rock, no", L"AI can't fix RockOS", L"See", L"a", L"Rock has a new update for RockOS apparently", L"Is the AI actually smart or is it just guessing", L"Rock asked the AI to review RockOS. It went quiet", L"I'm too tired to write dialogue so the AI can do it", L"The AI got the cat one right too", L"CEO of DEXOS, that's me",
+static const wchar_t *PZ_IDLE[] = { L"Hey Chat", L"It knows warrior cats", L"It knows niche fandoms", L"It got it correct", L"Singus made it", L"Who's that", L"Is that their kid", L"Rock thinks RockOS is the best OS ever", L"I asked the AI about RockOS and it was honest", L"The AI said RockOS is... interesting", L"DEXOS is better than RockOS", L"Rock told me about RockOS again", L"The AI knows more fandoms than me", L"I should ask the AI about this", L"The AI wrote half of this", L"Rock, no", L"AI can't fix RockOS", L"See", L"a", L"Rock has a new update for RockOS apparently", L"Is the AI actually smart or is it just guessing", L"Rock asked the AI to review RockOS. It went quiet", L"I'm too tired to write dialogue so the AI can do it", L"The AI got the cat one right too", L"CEO of DEXOS, that's me",
     L"The AI knows this one too", L"I tested it on warrior cats again", L"Singus would like this", L"My crown is crooked", L"Who drew that", L"Is that a new window", L"I know that fandom", L"Rock will say RockOS", L"The cat is thinking", L"DEXOS has a better dock", L"I asked and it said maybe", L"That is their kid right", L"It is quiet", L"I found another niche one", L"The cat wants a nap", L"Let me check with the AI", L"Nobody knows this reference",
     L"The AI got one wrong today", L"It was still honest", L"I corrected it", L"It said sorry", L"I accept", L"Rock is typing somewhere", L"My cat ears are warm", L"I collect crowns. I have one", L"Singus is busy", L"What is that fandom", L"I will look it up", L"Actually I knew it", L"The cat is judging", L"There is a sunbeam somewhere", L"I want to sit on that window", L"This screen is big for a cat", L"Mew" };
-static const wchar_t *PZ_CLICK[] = { L"What", L"Hm", L"Don't poke the cat", L"Hello", L"Yes", L"Who's that", L"See",
+static const wchar_t *PZ_CLICK[] = { L"Hey Chat", L"What", L"Hm", L"Don't poke the cat", L"Hello", L"Yes", L"Who's that", L"See",
     L"Why", L"Yes what", L"The cat heard you", L"Hey", L"Careful",
     L"The cat noticed", L"Again" };
 static const wchar_t *PZ_DRAG[] = { L"Put me down", L"Wait, my crown", L"The cat is falling", L"Where are we going", L"Rock did this",
@@ -980,9 +980,9 @@ static const wchar_t *PZ_WAKE[] = { L"Huh", L"I was dreaming about RockOS", L"Wh
 static const wchar_t *PZ_PET[] = { L"Thanks", L"That's nice", L"The cat likes it too", L"Okay",
     L"The cat approves", L"Nice", L"Do that again", L"Purr",
     L"The crown allows it", L"Good hand" };
-static const wchar_t *PZ_WAVE[] = { L"Hey", L"Hello", L"Sup",
+static const wchar_t *PZ_WAVE[] = { L"Hey Chat", L"Hey", L"Hello", L"Sup",
     L"Hi", L"Hello there" };
-static const wchar_t *PZ_HI[] = { L"Hey, it's Playerz", L"Hello", L"I'm here",
+static const wchar_t *PZ_HI[] = { L"Hey Chat", L"Hey, it's Playerz", L"Hello", L"I'm here",
     L"The cat is back", L"It knows I'm here" };
 static const wchar_t *PZ_BYE[] = { L"Bye", L"See you", L"Later",
     L"The cat leaves" };

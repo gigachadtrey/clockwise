@@ -4,9 +4,10 @@
  * x forwards and y up. Anything that falls, bounces, swings or hops is integrated with gravity. Included by winplay.h. */
 enum { UQ_NONE, UQ_REWIND, UQ_FAST, UQ_SWEEP, UQ_YOYO, UQ_CAN, UQ_MIRROR, UQ_BOX, UQ_TEA, UQ_DIRT,      /* order = CHARS */
        UQ_LAPTOP, UQ_SHOTGUN, UQ_SANDWICH, UQ_REBOOT, UQ_VISOR, UQ_CAT, UQ_CASTLE, UQ_TRAIN, UQ_PARTNER };
+_Static_assert(UQ_WINGS == UQ_PARTNER + 1, "UQ_WINGS");
 #define UQ_HIST 90
 static struct { float x; signed char facing; unsigned char frame; } g_uqh[UQ_HIST];   /* Clockwise's last few seconds */
-static int g_uqh_n, g_uq_hold_random;            /* (the test harness sets the second) */
+static int g_uqh_n;            /* (the test harness sets the second) */
 static unsigned g_uq_next;
 
 /* ---- painting (only onto the canvas of the pet doing it) */
@@ -81,10 +82,12 @@ static void uq_bits_step(Pet *p)
     }
 }
 
+static void ga_end(void);
+static int start_gang(int kind, int lead);
 static void uq_end(Pet *p)
 {
     int was = p->uq;
-    p->uq = 0; p->gen++; p->hop = 0; p->shown_frame = -1;
+    p->uq = 0; p->gen++; p->hop = 0; p->shown_frame = -1; if (p->st != ST_BYE) p->alpha = 255;
     memset(p->bit, 0, sizeof p->bit);
     if (!has_extras(p)) { free(p->dress); p->dress = NULL; }                       /* nothing keeps a second picture around */
     if (p->alive && p->st == ST_EVENT && p->act == ACT_SCENE) act_end(p);
@@ -93,7 +96,7 @@ static void uq_end(Pet *p)
         if (o->alive && (o->uq == UQ_CASTLE || o->uq == UQ_PARTNER)) uq_end(o);
     }
 }
-static int uq_busy(void) { int n = 0; for (int i = 0; i < WHO_COUNT; i++) n += g_pets[i].alive && g_pets[i].uq != 0; return n; }
+static int uq_busy(void) { int n = 0; for (int i = 0; i < WHO_COUNT; i++) n += g_pets[i].alive && g_pets[i].uq != 0 && g_pets[i].uq <= UQ_PARTNER; return n; }
 static int uq_free(Pet *p) { return sc_free(p) && !p->uq && (p->st == ST_STAND || p->st == ST_WALK); }
 static void uq_begin(Pet *p, int kind)
 {
@@ -101,10 +104,17 @@ static void uq_begin(Pet *p, int kind)
     p->uq = kind; p->uq_t = 0; p->uq_ph = 0; p->uq_a = p->uq_b = 0; p->uq_x = p->px; p->gen++;
     memset(p->bit, 0, sizeof p->bit);
 }
+#include "gangs.h"
 static int start_unique(Pet *p)
 {
     if (p->who < 0 || p->who >= 17 /* one per character */ || !uq_free(p)) return 0;
     int kind = p->who + 1;
+    if (kind == UQ_YOYO && rnd(0, 1) && start_heli(p)) return 1;                                                     /* Yottsu's other one */
+    if (kind == UQ_FAST) { if (ga_target(p, 700) < 0 || !start_gang(GX_YAMS, p->who)) return 0; say(p, L"YAM TIME!!", 45); return 1; }          /* Counterclockwise */
+    if (kind == UQ_REBOOT) { if (ga_target(p, 700) < 0 || !start_gang(GX_LAPTOP, p->who)) return 0; say(p, L"booting RockOS...", 45); return 1; }
+    if (kind == UQ_SHOTGUN && ga_target(p, 700) >= 0 && start_gang(GX_SHOT, p->who)) { say(p, L"free lunch bro", 45); return 1; }
+    if (kind == UQ_VISOR && rnd(0, 1) && start_fly(p)) return 1;                                                    /* Kai's other one */
+    if (kind == UQ_LAPTOP && rnd(0, 1) && start_headhop(p)) return 1;                                               /* Trey's */
     double l, r; int el, er; walk_bounds(p, &l, &r, &el, &er);
     if (kind == UQ_CASTLE) {                            /* needs somebody else on the same surface */
         int best = -1;
@@ -121,7 +131,7 @@ static int start_unique(Pet *p)
     uq_begin(p, kind);
     if (kind == UQ_REWIND || kind == UQ_FAST) { p->facing = p->px - l > r - p->px ? -1 : 1; g_uqh_n = 0; }
     static const wchar_t *const line[] = { L"watch my hands go round", L"fast forwarddd!!", L"i should tidy up.", L"wanna see a trick?", L"white monster time",
-        L"my hair is perfect today.", L"box time :3", L"tea time? \x2665", L"hehe... dirt", L"ok let me push this", L"free lunch bro", L"sandwich time, bonjour",
+        L"my hair is perfect today.", L"box time :3", L"tea time? \x2665", L"see ya", L"ok let me push this", L"free lunch bro", L"sandwich time, bonjour",
         L"Rebooting RockOS...", L"visor test~", L"here kitty kitty", 0, L"Tunnelbanan!" };
     if (line[kind - 1]) say(p, line[kind - 1], 50);
     return 1;
@@ -196,12 +206,25 @@ static int uq_step(Pet *p)
         p->frame = t < 2 * sec ? XF_ANIM(AN_HOLD, 0) : XF_ANIM(AN_SIP, (t / (sec / 2)) % 2);
         if (t == 3 * sec) say(p, L"mmm~ lovely", 45);
         return t < 5 * sec;
-    case UQ_DIRT:
-        p->frame = t < 2 * sec ? ((t / (sec / 4)) % 2 ? F_LAND : F_SIT) : t < 4 * sec ? XF_ANIM(AN_SIP, 0) : XF_ANIM(AN_SHIVER, 0);
-        if (t < 2 * sec && t % 3 == 0) uq_bit(p, 5, 28, 6, 0.2 * rnd(-16, 10), 0.3 * rnd(10, 22));
-        if (t == 2 * sec) say(p, L"the best dirt.", 45);
-        if (t == 4 * sec) say(p, L"...what was i doing", 50);
-        return t < 5 * sec + sec / 2;
+    case UQ_DIRT: {                                     /* No Name blinks out, and is somewhere else */
+        int out = sec, gone = sec + sec / 3, in = 2 * sec + sec / 3;
+        p->frame = XF_ANIM(AN_SHIVER, (t / 3) % 2);
+        if (t < out) p->alpha = 255 - 255 * t / out;
+        else if (t < gone) {
+            p->alpha = 0;
+            if (t == out) {
+                int c[64], n = 0; double hw = half_w(p);
+                for (int i = 0; i < g_nplats && n < 64; i++) { Plat *q = &g_plats[i]; if (!q->bot && q->x1 - q->x0 > 2 * hw + 20 && q->y > p->work_t + 160 * s && q->y < p->work_b - 80 * s && q->x0 < p->work_r - hw && q->x1 > p->work_l + hw) c[n++] = i; }
+                Window w = 0; double x = p->work_l + hw + rnd(0, (int)(p->work_r - p->work_l - 2 * hw));
+                if (n && rnd(0, 99) < 50) { Plat *q = &g_plats[c[rand() % n]]; w = q->win; x = clampd(q->x0 + rnd(0, (int)(q->x1 - q->x0)), q->x0 + hw, q->x1 - hw); }
+                p->px = x; attach_plat(p, w, 0);
+                p->py = (p->plat ? p->plat_wt : p->work_b) - frame_low(p, F_STAND);
+            }
+        } else if (t < in) { p->alpha = 255 * (t - gone) / (in - gone); if (t == gone + 2) say(p, L"...huh? where am i", 45); }
+        else return 0;
+        if ((t < out || t > gone) && t % 3 == 0) uq_bit(p, 5, rnd(-24, 24), rnd(20, 130), 0, 0.1 * rnd(5, 20));
+        return 1;
+    }
     case UQ_LAPTOP:
         p->frame = F_SIT;
         if (t == 3 * sec) say(p, L"pushed to main lol", 55);
@@ -263,8 +286,23 @@ static void uq_draw(Pet *p, uint32_t *buf, int fr)
 {
     Pic c = { buf, p->fw, p->fh, p->s, p->fw * 0.5, CV_GROUND * p->s, p->facing };
     int t = p->uq_t, sec = TPS;
+    if (p->uq >= GX_HIGHFIVE) { ga_draw(p, buf); return; }
     double hx = uq_hx(p, fr), hy = uq_hy(p, fr), ex = uq_headx(p, fr), ey = uq_heady(p, fr), er = uq_headr(p);
     switch (p->uq) {
+    case UQ_WINGS: {
+        double flap = sin(p->uq_t * 0.7) * 26;
+        for (int side = -1; side <= 1; side += 2) {
+            double sx = side * 6, sy = 92, tx = side * 66, ty = sy + 22 + flap;
+            pic_line(&c, sx, sy, side * 34, sy + 30 + flap * 0.6, 3.5, 0xffb8d8c0u); pic_line(&c, side * 34, sy + 30 + flap * 0.6, tx, ty, 3, 0xffb8d8c0u);
+            for (int i = 1; i <= 4; i++) { double u = i / 4.0, x = sx + (tx - sx) * u, y = sy + 30 * sin(u * M_PI * 0.6) + flap * u; pic_line(&c, x, y, x - side * 6, y - 30 + 8 * u, 4 - u * 1.5, 0xff8ac8a0u); }
+        }
+        break; }
+    case UQ_ROTOR:
+        if (p->uq_t > TPS) for (int i = 0; i < 3; i++) {      /* the whoosh of the blades */
+            double q = p->uq_t * 0.9 + i * 2.1, py = 0, px = 0;
+            for (int k = 0; k <= 5; k++) { double an = q + k * 0.22, x = 92 * cos(an), y = 132 + 12 * sin(an); if (k) pic_blob(&c, px, py, x, y, 1.2, 0xffe8f4ffu); px = x; py = y; }
+        }
+        break;
     case UQ_REWIND:
         if (p->uq_ph) { double y = fmin(ey + er + 16, 145); pic_disc(&c, ex, y, 11, 0xfff2efe6u);
             pic_line(&c, ex, y, ex + 8 * sin(-p->uq_a * p->facing), y + 8 * cos(p->uq_a), 0.8, 0xffd0303au); pic_line(&c, ex, y, ex, y + 5, 0.8, INK); pic_text(&c, ex - 24, y, "<<", 2.4, 0xff58c8ffu); }
@@ -310,10 +348,7 @@ static void uq_draw(Pet *p, uint32_t *buf, int fr)
         }
         break; }
     case UQ_DIRT:
-        if (t < 2 * sec) pic_line(&c, 22, 3, 40, 3, 5, 0xff6a4628u);
-        for (int i = 0; i < UQ_BITS; i++) if (p->bit[i].kind) pic_disc(&c, p->bit[i].x, p->bit[i].y, 3, 0xff7a5230u);
-        if (t >= 2 * sec && t < 4 * sec) { pic_disc(&c, hx, hy + 5, 7, 0xff7a5230u); pic_disc(&c, hx + 6, hy + 3, 5, 0xff6a4628u); pic_line(&c, hx, hy + 11, hx + 1, hy + 18, 0.8, 0xff5ab04au); }
-        if (t >= 4 * sec) pic_text(&c, ex, ey + er + 14, "?", 3.2, 0xfffff2a0u);
+        for (int i = 0; i < UQ_BITS; i++) if (p->bit[i].kind) { double x = p->bit[i].x, y = p->bit[i].y; pic_blob(&c, x - 3, y, x + 3, y, 0.8, 0xff9ae8ffu); pic_blob(&c, x, y - 3, x, y + 3, 0.8, 0xff9ae8ffu); }
         break;
     case UQ_LAPTOP: {
         double lx = hx + 6, ly = fmax(hy - 5, 4);
@@ -378,10 +413,14 @@ static void uq_tick(void)
         Pet *p = &g_pets[i];
         if (!p->uq) continue;
         if (!p->alive) { p->uq = 0; continue; }
+        if (p->uq >= GX_HIGHFIVE) { if (!g_ga.kind) uq_end(p); continue; }                            /* (ga_tick runs those) */
+        if (p->uq == UQ_ROTOR) { if (p->st != ST_BRIDGE || p->pup != PUP_HELI) uq_end(p); continue; }
+        if (p->uq == UQ_WINGS) { if (p->st != ST_BRIDGE || p->pup != PUP_FLY) uq_end(p); else { p->uq_t++; p->gen++; } continue; }
         if (p->st != ST_EVENT || p->act != ACT_SCENE) { uq_end(p); continue; }   /* grabbed, hit, thrown, its window gone... */
         if (!uq_step(p)) { uq_end(p); continue; }
         p->gen++;                                                               /* the props moved: redraw */
     }
+    ga_tick();
     if (g_uq_hold_random || g_tick < g_uq_next) return;
     int first = !g_uq_next;
     g_uq_next = g_tick + (unsigned)(rnd(5, 12) * TPS);
