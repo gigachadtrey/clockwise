@@ -1,6 +1,6 @@
 /* Stunts: piling up on each other's heads, warping through the sides of the screen, and swinging between apps on a
  * web. The pets doing them are puppets (ST_BRIDGE). Included by winplay.h; stunt_tick runs once per behaviour tick. */
-enum { PUP_NONE, PUP_STACK, PUP_WARP, PUP_SPIDER };
+enum { PUP_NONE, PUP_STACK, PUP_WARP, PUP_SPIDER, PUP_SWING, PUP_BOUNCE };
 #define STACK_MAX 4                                     /* a fifth one on top and the whole tower comes down */
 static struct { int n, m[STACK_MAX + 1], t, landed; unsigned next; } g_st;
 
@@ -82,6 +82,80 @@ static void stack_tick(void)
         if (g_st.n > 1) { Pet *p = &g_pets[g_st.m[--g_st.n]]; pup_drop(p, (rnd(0, 1) ? 1 : -1) * rnd(180, 320), -220); g_st.t = 390; }
         if (g_st.n <= 1) { act_end(base); g_st.n = 0; }
     }
+}
+
+/* ---- getting to the top of the screen in two goes */
+static void up_to_top(Pet *p, double vx)                /* second half of the trip: fly up and grab the top edge */
+{
+    double need = p->py - p->work_t - stand_height(p) * 0.7, g = g_world.g > 100 ? g_world.g : 100;
+    p->pup = PUP_NONE; p->angle = 0;
+    set_state(p, ST_FALL, 0); p->rb_on = 0; p->limbs = 0; p->plat = 0;
+    p->flight = FLIGHT_TARGET; p->tgt_kind = TGT_HANG; p->tgt_win = CEIL_WIN;
+    p->vx = vx; p->vy = -clampd(sqrt(2 * g * (need > 0 ? need : 0)) * 1.08, 500, 3300);
+}
+static int try_swing(Pet *p)
+{
+#ifdef CW_CURSOR_GRAB
+    if (!g_cgrab || g_gun || !sc_free(p) || mouse_buttons()) return 0;
+    int cx, cy; pointer_pos(&cx, &cy);
+    double h = stand_height(p), feet = cy + h * 0.85;
+    if (cx < p->work_l + 60 || cx > p->work_r - 60 || cy < p->work_t + h || cy > (p->work_t + p->work_b) / 2) return 0;    /* top half only */
+    if (p->py - feet > max_rise(p) * 1.15 || fabs(cx - p->px) > 700 * p->s) return 0;
+    pup_begin(p, PUP_SWING);
+    p->facing = cx < p->px ? -1 : 1; p->sx[0] = cx; p->sy[0] = cy;
+    say(p, L"gimme a swing!", 35);
+    return 1;
+#else
+    (void)p; return 0;
+#endif
+}
+static void swing_tick(Pet *p)
+{
+    int cx, cy; pointer_pos(&cx, &cy);
+    int t = ++p->pup_t, dir = p->facing;
+    double r = stand_height(p) * 0.85;
+    if (hypot(cx - p->sx[0], cy - p->sy[0]) > 260 * p->s) { pup_drop(p, dir * 150, -100); say(p, L"hey, hold still!", 45); return; }
+    p->sx[0] = cx; p->sy[0] = cy;
+    if (!p->pup_phase) {                                /* leaps and catches the pointer */
+        double u = t / 20.0;
+        br_fly(p, cx, cy + r, u, 40 * p->s); p->frame = XF_LEAP;
+        if (u >= 1) { p->pup_phase = 1; p->pup_t = 0; }
+        return;
+    }
+    double u = clampd(t / 42.0, 0, 1), th = (2.5 * M_PI) * u * u * (0.6 + 0.4 * u);    /* a full circle, faster and faster, and a bit more */
+    p->px = cx + dir * r * sin(th); p->py = cy + r * cos(th); p->angle = -dir * th; p->frame = XF_LEAP;
+    if (u >= 1) { say(p, L"WHEEE!", 40); up_to_top(p, dir * 60); }
+}
+static int try_wallbounce(Pet *p)
+{
+    if (!sc_free(p) || p->st == ST_SIT) return 0;
+    double h = stand_height(p), up = max_rise(p);
+    for (int i = 0; i < g_nplats; i++) {
+        Plat *q = &g_plats[i]; int x0, yt, x1, yb;
+        if (q->bot || !win_rect(q->win, &x0, &yt, &x1, &yb)) continue;
+        for (int side = -1; side <= 1; side += 2) {
+            double wx = side < 0 ? x0 : x1, tx = wx + side * half_w(p) * 0.6;
+            double hi = p->py - up; if (hi < yt + h * 0.5) hi = yt + h * 0.5;           /* as high up that side as he can */
+            if (hi > yb || p->py - hi < 80 * p->s || fabs(tx - p->px) > 650 * p->s) continue;
+            if (tx < p->work_l + half_w(p) || tx > p->work_r - half_w(p) || (p->px - wx) * side < 0) continue;
+            if (hi - (p->work_t + h * 0.7) > up) continue;                              /* the rest has to be reachable too */
+            pup_begin(p, PUP_BOUNCE);
+            p->facing = -side; p->sx[0] = tx; p->sy[0] = hi;
+            say(p, L"parkour!", 35);
+            return 1;
+        }
+    }
+    return 0;
+}
+static void bounce_tick(Pet *p)
+{
+    int t = ++p->pup_t;
+    if (!p->pup_phase) {
+        double u = t / 22.0;
+        br_fly(p, p->sx[0], p->sy[0], u, 30 * p->s); p->frame = XF_LEAP;
+        if (u >= 1) { p->pup_phase = 1; p->pup_t = 0; }
+    } else if (t < 6) p->frame = F_LAND;                /* plants his feet on the side... */
+    else { p->facing = -p->facing; up_to_top(p, p->facing * 200); }    /* ...and kicks off */
 }
 
 /* ---- warping: walk off one side of the screen and in from the other */
@@ -166,6 +240,8 @@ static void stunt_tick(void)
         if (!p->alive) continue;
         if (p->st != ST_BRIDGE) { p->pup = PUP_NONE; p->web = 0; continue; }     /* grabbed out of it */
         if (p->pup == PUP_SPIDER) spider_tick(p);
+        else if (p->pup == PUP_SWING) swing_tick(p);
+        else if (p->pup == PUP_BOUNCE) bounce_tick(p);
         else if (p->pup == PUP_WARP) {
             int dir = p->facing; double out = half_w(p) * 2.2, spd = ev_speed(p);
             p->px += dir * spd; p->frame = XF_SPRINT0 + (++p->pup_t / 2) % 8; p->py = p->from_y;
@@ -184,7 +260,8 @@ static void stunt_tick(void)
                 for (int i = 0; i < WHO_COUNT; i++) if (sc_free(&g_pets[i])) c[n++] = i;
                 if (r < 35) { if (stack_join()) wait = rnd(3, 6); }
                 else if (n && r < 65) start_spider(&g_pets[c[rand() % n]]);
-                else if (n && r < 90) start_warp(&g_pets[c[rand() % n]]);
+                else if (n && r < 80) start_warp(&g_pets[c[rand() % n]]);
+                else if (n) try_ceiling(&g_pets[c[rand() % n]]);
             }
         }
         g_st.next = g_tick + (unsigned)(wait * TPS);

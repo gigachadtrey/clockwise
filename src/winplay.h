@@ -30,11 +30,14 @@ static void act_nudge_stomp(Pet *p, int step)          /* one step of a shake; t
 static struct { Window w; int left; Pet *who; } g_pull;
 
 /* jump up and hang from the very top of the screen (the menu bar on a Mac) */
+static int try_swing(Pet *p);            /* stunts.h: round and round the pointer, then up */
+static int try_wallbounce(Pet *p);       /* stunts.h: off the side of an app, then up */
 static int try_ceiling(Pet *p)
 {
     if (!RAGDOLL_LIMBS || !on_ground(p) || p->st == ST_SIT || p->rb_on || p->rope || g_gscale <= 0) return 0;
     double hs = stand_height(p), g = GRAV, R = p->py - (p->work_t + hs * 0.7);
     if (R < 40 * p->s) return 0;
+    if (R > max_rise(p)) return try_swing(p) || try_wallbounce(p);      /* too far for one jump */
     double tx = clampd(p->px + rnd(-160, 160) * p->s, p->work_l + 60, p->work_r - 60);
     double vy = -sqrt(2 * g * R), T = -vy / g;
     p->jvx = (tx - p->px) / T; p->jvy = vy;
@@ -54,7 +57,7 @@ static int try_job_jump(Pet *p, Window w, int wall)
     double gy = clampd(p->py - hs * 1.3, yt + 40 * s, yb - 40 * s);
     double wx = wall < 0 ? x0 : x1, tx = wx + wall * 24 * s, feet = gy + hs * 0.6, R = p->py - feet;
     if (R < 60 * s) R = 60 * s;
-    if (R > 540 * s || wx < p->work_l + 50 * s || wx > p->work_r - 50 * s) return 0;
+    if (R > max_rise(p) || wx < p->work_l + 50 * s || wx > p->work_r - 50 * s) return 0;
     double T = sqrt(2 * R / g);
     p->jvx = (tx - p->px) / T; p->jvy = -sqrt(2 * g * R);
     if (fabs(p->jvx) > 30 * s) return 0;

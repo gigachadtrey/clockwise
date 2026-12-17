@@ -1316,6 +1316,8 @@ static int wall_grab_try(Pet *p);
 static void begin_edge_sit(Pet *p, int side);
 /* planned hop: choose target plat (or floor) up front, fly only to it */
 static int g_only_bot;
+/* how high anyone can get in one jump: never the whole screen */
+static double max_rise(const Pet *p) { double a = 560 * p->s, b = 0.45 * (p->work_b - p->work_t); return a < b ? a : b; }
 static int try_jump(Pet *p)
 {
     static int cand[MAX_PLATS]; static double ctx_[MAX_PLATS];
@@ -1332,7 +1334,7 @@ static int try_jump(Pet *p)
         if (hi > p->work_r - half_w(p)) hi = p->work_r - half_w(p);
         if (hi - lo < 10 * p->s) continue;
         double h = p->py - q->y;
-        if (h > 560 * p->s || h < -900 * p->s) continue;                       /* up to ~560 px up, any drop down */
+        if (h > max_rise(p) || h < -900 * p->s) continue;                       /* up to ~560 px up, any drop down */
         double tx = clampd(p->px + rnd(-420, 420) * p->s, lo, hi);
         if (fabs(tx - p->px) > 760 * p->s) continue;
         cand[n] = i; ctx_[n] = tx; n++;
@@ -2563,7 +2565,7 @@ static int try_cgrab(Pet *p)
     p->facing = dx < 0 ? -1 : 1;
     double floor_py = p->work_b - frame_low(p, F_STAND), fx_, want; cg_feet_for(p, cx, cy, &fx_, &want);
     double tpy = want < floor_py ? want : floor_py;
-    if (p->py - tpy > 1400 * s || tpy - p->py > 900) return 0;           /* too high to reach / too far down */
+    if (p->py - tpy > max_rise(p) * 1.15 || tpy - p->py > 900) return 0;           /* too high to reach / too far down */
 #ifdef CW_NO_CARRY                                                      /* (a browser cannot move the real pointer: swing only) */
     int swing = want + H * 0.5 < floor_py;
     if (!swing) return 0;
