@@ -22,7 +22,7 @@ static void sc_end(void)
     if (v->alive && v->st == ST_BRIDGE) br_fling(v, 0, 0);
     else if (v->alive && v->st == ST_EVENT && v->act == ACT_SCENE) act_end(v);
 }
-static int sc_free(Pet *p) { return p->alive && !p->dead && !p->rope && !p->pressed && !p->rb_on && on_ground(p) && p->st != ST_PET; }
+static int sc_free(Pet *p) { return p->alive && !p->uq && !p->dead && !p->rope && !p->pressed && !p->rb_on && on_ground(p) && p->st != ST_PET; }
 /* someone on the same surface as v (other than v and skip) */
 static int sc_near(Pet *v, int skip)
 {

@@ -260,6 +260,7 @@ static void br_tick(void)
 
 #include "scenes.h"
 #include "stunts.h"
+#include "uniques.h"
 
 /* once per behaviour tick */
 static void wp_tick(void)
@@ -267,6 +268,7 @@ static void wp_tick(void)
     br_tick();
     sc_tick();
     stunt_tick();
+    uq_tick();
     if (g_pull.left > 0 && g_tick % 2 == 0) {
         g_pull.left--;
         if (!g_pull.who->alive || !win_nudge(g_pull.who, g_pull.w, 0, 3, 0, 0)) g_pull.left = 0;

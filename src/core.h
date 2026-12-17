@@ -92,7 +92,7 @@ enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRIS
        ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY, ST_EVENT, ST_BRIDGE };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
    with one arm raised. They keep the head and torso of the standing pose, so head / joint tables are the standing ones. */
-enum { AN_CLAP, AN_CHEER, AN_BALANCE, AN_JACKS, AN_POINT, AN_DAB, AN_FLEX, AN_KICK, AN_PUNCH, AN_SHRUG, AN_GUITAR, AN_MARCH, AN_STRETCH, AN_DISCO, AN_SNEEZE, AN_SHIVER, AN_PULL, AN_SWING, AN_COUNT };
+enum { AN_CLAP, AN_CHEER, AN_BALANCE, AN_JACKS, AN_POINT, AN_DAB, AN_FLEX, AN_KICK, AN_PUNCH, AN_SHRUG, AN_GUITAR, AN_MARCH, AN_STRETCH, AN_DISCO, AN_SNEEZE, AN_SHIVER, AN_PULL, AN_SWING, AN_HOLD, AN_SIP, AN_BROOM, AN_COUNT };
 #define AN_IDLE AN_SNEEZE            /* the ones before this are also done just for fun */
 #define XF_COUNT (23 + AN_COUNT * 2)
 #define NF (F_COUNT + XF_COUNT)
@@ -216,6 +216,8 @@ static unsigned g_tick;
 
 typedef struct { double lo, hi; } Rng;
 #define HIST_N 8
+#define UQ_BITS 14
+typedef struct { float x, y, vx, vy; unsigned char kind, age; } UqBit;
 typedef struct Pet {
     int alive, who, set;
     Window wnd, bub;
@@ -283,6 +285,7 @@ typedef struct Pet {
     int acc[SLOT_COUNT];
     uint32_t *cimg; int cimg_w, cimg_h, cslot, csize, cworn; wchar_t cpath[260];
     RSprite wear[SLOT_COUNT]; int wear_kind[SLOT_COUNT];
+    int uq, uq_t, uq_ph, uq_with; double uq_a, uq_b, uq_x, uq_v, uq_len; UqBit bit[UQ_BITS];   /* uniques.h */
     uint32_t *dress; int dress_frame, dress_fi, dress_gen, gen;    /* frame with accessories and wounds drawn on */
     /* gun mode */
     float hp; int dead, dead_rest; Window dead_on; double pool_x, pool_y;
@@ -495,15 +498,17 @@ static int frame_pts(Pet *p, int fi, int fr, float pts[11][2], float ox, float o
 static int has_extras(Pet *p) { return p->nwounds || p->wear[0].px || p->wear[1].px || p->wear[2].px; }
 
 static void need_frame(Pet *p, int fi, int i);      /* poses are drawn when first used */
+static void uq_draw(Pet *p, uint32_t *buf, int fr);   /* uniques.h: the props of its own action */
 /* the frame he shows, with wounds and accessories drawn on (cached until something changes) */
 static const uint32_t *dressed(Pet *p, int fi, int fr)
 {
     need_frame(p, fi, fr);
     const uint32_t *src = p->frm[fi][fr];
-    if (!has_extras(p) || !src) return src;
+    if ((!has_extras(p) && !p->uq) || !src) return src;
     if (p->dress && p->dress_frame == fr && p->dress_fi == fi && p->dress_gen == p->gen) return p->dress;
     if (!p->dress) p->dress = (uint32_t *)malloc((size_t)p->fw * p->fh * 4);
     memcpy(p->dress, src, (size_t)p->fw * p->fh * 4);
+    if (!has_extras(p)) { uq_draw(p, p->dress, fr); p->dress_frame = fr; p->dress_fi = fi; p->dress_gen = p->gen; return p->dress; }
     float pts[11][2];
     int rigid = frame_pts(p, fi, fr, pts, 0, 0), clip[4] = { 0, 0, p->fw, p->fh };
     for (int i = 0; i < p->nwounds; i++) {
@@ -517,6 +522,7 @@ static const uint32_t *dressed(Pet *p, int fi, int fr)
     float ux = hx - nx, uy = hy - ny, dnx = j[J_P][0] * k - nx, dny = j[J_P][1] * k - ny;
     unit2(&ux, &uy); unit2(&dnx, &dny);
     acc_draw(p, p->dress, p->fw, p->fh, p->fw, hx, hy, ux, uy, nx, ny, dnx, dny, fi);
+    if (p->uq) uq_draw(p, p->dress, fr);
     p->dress_frame = fr; p->dress_fi = fi; p->dress_gen = p->gen;
     return p->dress;
 }
@@ -717,7 +723,9 @@ static void need_frame(Pet *p, int fi, int i)
             { { 178, 182, 0, 0 }, { -140, 140, -6, 6 } },   { { -40, 155, -24, 0 }, { -155, 40, 0, 24 } },
             { { 20, 140, 0, 0 }, { 45, 65, -10, 10 } },     { { -42, 42, -4, 4 }, { -58, 58, 4, -4 } },     /* sneeze, shiver */
             { { 72, 88, -18, 26 }, { 46, 62, -28, 38 } },
-            { { 176, 184, -30, -14 }, { 176, 184, 32, 48 } } };                                        /* hanging by the hands */                                             /* pull */
+            { { 176, 184, -30, -14 }, { 176, 184, 32, 48 } },
+            { { 0, 48, 0, 0 }, { 0, 70, 0, 0 } },           { { 0, 104, 0, 0 }, { 0, 118, 0, 0 } },           /* hold, sip */
+            { { 30, 40, -10, 12 }, { 55, 66, -10, 12 } } };                                       /* broom */                                        /* hanging by the hands */                                             /* pull */
     if (x == 0) compose_pose(p, fi, x, 165, 205, -26, 20);                              /* leap: reaching up, legs trailing */
     else if (x < 7) { double ph = 2 * M_PI * (x - 1) / 6; compose_pose(p, fi, x, 14 + 30 * sin(ph), 205 + 6 * sin(2 * ph), 30 * sin(ph), -30 * sin(ph)); }   /* one hand held up high */
     else if (x < 15) compose_pose(p, fi, x, cg[x - 7][0], cg[x - 7][1], cg[x - 7][2], cg[x - 7][3]);
