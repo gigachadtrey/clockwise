@@ -2,7 +2,7 @@
 
 **Clockwise is by Cici. This is a mod of it.**
 
-Desktop pets for Windows, macOS, Linux and the web. Grab the latest downloads from [Releases](https://github.com/gigachadtrey/clockwise/releases/latest).
+Desktop pets for Windows, macOS, Linux and the web. Grab the latest downloads from [Releases](https://github.com/gigachadtrey/clockwise-modded/releases/latest).
 
 ---
 
