@@ -169,6 +169,13 @@ static BOOL CALLBACK enum_wins(HWND h, LPARAM lp)             /* EnumWindows goe
     plats_window(h, r.left, r.top, r.right, r.bottom, is_plat);
     return TRUE;
 }
+static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
+{
+    RECT r;
+    if (!win_usable(w) || IsZoomed(w) || !GetWindowRect(w, &r)) return;
+    SetWindowPos(w, NULL, r.left + dx, r.top + dy, r.right - r.left + dw, r.bottom - r.top + dh,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | ((dw || dh) ? 0 : SWP_NOSIZE));
+}
 static void refresh_plats(void)
 {
     plats_begin();
@@ -614,6 +621,7 @@ static HMENU physics_menu(void)
     }
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING | (g_cgrab ? MF_CHECKED : 0), IDM_CGRAB, L"Friends may grab the cursor");
+    AppendMenuW(m, MF_STRING | (g_winmove ? MF_CHECKED : 0), IDM_WINMOVE, L"Friends may move windows");
     return m;
 }
 static HMENU accessories_menu(Pet *p)
@@ -666,7 +674,6 @@ static void show_menu(Pet *p)
         AppendMenuW(m, MF_STRING, IDM_WAVE, L"Wave");
         AppendMenuW(m, MF_STRING, IDM_SIT, L"Sit down");
         AppendMenuW(m, MF_STRING, IDM_FOLLOW, L"Follow my cursor");
-        AppendMenuW(m, MF_STRING, IDM_GROUP, L"Group activity (3+ friends)");
         AppendMenuW(m, MF_STRING, IDM_JUMP, L"Jump onto a window");
         AppendMenuW(m, MF_STRING, IDM_HANG, L"Hang from a window");
         AppendMenuW(m, MF_STRING, IDM_EDGE, L"Sit on a ledge");

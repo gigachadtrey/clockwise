@@ -211,6 +211,12 @@ static int win_rect(Window w, int *x0, int *yt, int *x1, int *yb)
     for (int i = 0; i < g_nww; i++) if ((Window)g_ww[i].id == w) { *x0 = g_ww[i].x0; *yt = g_ww[i].yt; *x1 = g_ww[i].x1; *yb = g_ww[i].yb; return 1; }
     return 0;
 }
+EM_JS(void, js_nudge, (int id, int dx, int dy, int dw, int dh), { Module.cw.nudge(id, dx, dy, dw, dh); });
+static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
+{
+    js_nudge((int)w, dx, dy, dw, dh);
+    for (int i = 0; i < g_nww; i++) if ((Window)g_ww[i].id == w) { g_ww[i].x0 += dx; g_ww[i].x1 += dx + dw; g_ww[i].yt += dy; g_ww[i].yb += dy + dh; }
+}
 static void refresh_plats(void)
 {
     static int buf[MAXW * 5];
@@ -488,7 +494,7 @@ static Menu *build_menu(Pet *p)
         ITEM(m, L"Wave", IDM_WAVE, 0);
         ITEM(m, L"Sit down", IDM_SIT, 0);
         ITEM(m, L"Follow my cursor", IDM_FOLLOW, 0);
-        ITEM(m, L"Group activity (3+ friends)", IDM_GROUP, 0);
+        ITEM(m, L"Friends may move things on the page", IDM_WINMOVE, g_winmove);
         ITEM(m, L"Jump onto something", IDM_JUMP, 0);
         ITEM(m, L"Hang from something", IDM_HANG, 0);
         ITEM(m, L"Sit on a ledge", IDM_EDGE, 0);

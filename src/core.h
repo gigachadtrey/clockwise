@@ -74,20 +74,33 @@ enum { IDM_SAY = 100, IDM_WAVE, IDM_SIT, IDM_FOLLOW, IDM_HEAD, IDM_TINY, IDM_MED
 #define ROPE_LENS 5
 #define IDM_CLIMB_UP 842
 #define IDM_GROUP 901        /* start a group event */
+#define IDM_TRICK 902
+#define IDM_BRIDGE 903
+#define IDM_SHAKE 904
+#define IDM_PULL 905
+#define IDM_STRETCH 906
+#define IDM_BOTTOM 907
+#define IDM_WINMOVE 908
+#define IDM_GH 909
+#define IDM_GHYES 910
+#define IDM_GHNO 911
+#define IDM_BOOST 912
+#define IDM_CEIL 913
+#define CEIL_WIN ((Window)(uintptr_t)0x7ffffff1)     /* the top edge of the screen, as a thing to hang from */
 #define IDM_CLIMB_DOWN 843
 enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRISE, ST_PET,
-       ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY, ST_EVENT };
+       ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY, ST_EVENT, ST_BRIDGE };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
    with one arm raised. They keep the head and torso of the standing pose, so head / joint tables are the standing ones. */
-#define XF_COUNT 7
+#define XF_COUNT 23
 #define NF (F_COUNT + XF_COUNT)
-enum { XF_LEAP = F_COUNT, XF_RUN0 };
+enum { XF_LEAP = F_COUNT, XF_RUN0, XF_CONGA0 = XF_RUN0 + 6, XF_SPRINT0 = XF_CONGA0 + 8 };
 #define TBL(fr) ((fr) >= F_COUNT ? F_STAND : (fr))
 enum { IT_NONE, IT_TALK, IT_HUG, IT_TAG, IT_COMFORT, IT_WAVE, IT_MOURN };
 enum { SLOT_HEAD, SLOT_FACE, SLOT_NECK, SLOT_COUNT };
 #define HP_MAX 4.0f
 enum { FLIGHT_ANY, FLIGHT_TARGET };
-enum { TGT_NONE, TGT_FLOOR, TGT_PLAT, TGT_HANG };
+enum { TGT_NONE, TGT_FLOOR, TGT_PLAT, TGT_HANG, TGT_WALL };
 
 static const double SIZE_TINY = 0.72, SIZE_MEDIUM = 1.0, SIZE_BIG = 1.4;
 /* ------------------------------------------------------------------ who says what (lines.h) */
@@ -133,9 +146,12 @@ static const wchar_t *pick(Lines l) { return l.v[rand() % l.n]; }
 
 /* ------------------------------------------------------------------ types */
 #define ROPE_N 14
-typedef struct { Window win; int x0, x1, y, wl, wt; } Plat;
+typedef struct { Window win; int x0, x1, y, wl, wt, bot; } Plat;   /* bot: the window's bottom edge (y = wt = that edge) */
+static int g_winmove = 1;                  /* friends may move / resize real windows */
+static Window g_quiet_win, g_want_hang; static unsigned g_quiet_until;
 #define LIVE_N 12
-static struct { Window w; unsigned frame; int ok, wl, wt, pwl, pwt; } g_live[LIVE_N];   /* per-frame live window geometry */
+static int work_l, work_t, work_r = 1920, work_b = 1040;     /* default work area (the platform keeps it current) */
+static struct { Window w; unsigned frame; int ok, wl, wt, pwl, pwt, h, ph; } g_live[LIVE_N];   /* per-frame live window geometry */
 #define MAX_PLATS 400
 #define MAX_OCC 300
 static Plat g_plats[MAX_PLATS]; static int g_nplats;
@@ -180,6 +196,7 @@ static void add_hsegs(Window w, int x0, int yt, int x1, int yb, int nocc)
 /* the visible edge segment of window w of that kind that contains v (x for bottom, y for walls), or NULL */
 static HSeg *hseg_at(Window w, int kind, double v, double tol)
 {
+    if (w == CEIL_WIN) { static HSeg c; c.win = w; c.kind = 0; c.a = work_l; c.b = work_r; c.c = work_t; return kind == 0 ? &c : NULL; }
     for (int i = 0; i < g_nhseg; i++) if (g_hseg[i].win == w && g_hseg[i].kind == kind && v >= g_hseg[i].a - tol && v <= g_hseg[i].b + tol) return &g_hseg[i];
     return NULL;
 }
@@ -217,6 +234,7 @@ typedef struct Pet {
     uint32_t *rot_buf; int rot_cap;          /* reusable rotation scratch buffer */
     int rub_dir, rub_rev, rub_idle, rub_x, rub_y; double rub_dist; int pet_say_t;
     Window plat; int plat_x0, plat_x1, plat_wl, plat_wt;   /* standing window (live geometry) */
+    int plat_bot, tgt_bot, tgt_side, job; double tgt_y, from_x, from_y;   /* on a bottom edge / aiming at one; window jobs */
     double gvy;                              /* vertical velocity of the surface he stands on (px/s) */
     double wt_hist[4], wl_hist[4]; int wt_n;  /* last window-top / left-edge positions (velocity from a short baseline) */
     int jumping; double jvx, jvy;
@@ -275,7 +293,6 @@ typedef struct Pet {
     int pounce, pounce_who, chain;           /* jumping at a friend (1 tackle, 2 leapfrog, 3 hug); window hops left */
 } Pet;
 
-static int work_l, work_t, work_r = 1920, work_b = 1040;     /* default work area (the platform keeps it current) */
 static double g_size = 0.72;
 static int g_debug;
 static Pet g_pets[WHO_COUNT];
@@ -294,6 +311,7 @@ static double wrap_pi(double a) { while (a > M_PI) a -= 2 * M_PI; while (a < -M_
 
 /* ------------------------------------------------------------------ provided by the platform */
 static int  win_rect(Window w, int *x0, int *yt, int *x1, int *yb);    /* visible frame of a window; 0 = gone/hidden */
+static int hang_rect(Window w, int *x0, int *yt, int *x1, int *yb);    /* the same, plus CEIL_WIN */
 static void pointer_pos(int *x, int *y);
 #ifdef CW_CURSOR_GRAB
 static void cursor_warp(int x, int y);                                  /* move the real mouse pointer */
@@ -322,6 +340,7 @@ static void ini_put(const wchar_t *sec, const wchar_t *key, int v);
 static void ini_gets(const wchar_t *sec, const wchar_t *key, wchar_t *out, int cap);
 static void ini_puts(const wchar_t *sec, const wchar_t *key, const wchar_t *v);
 static void plat_quit(void);
+static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh);   /* move / resize another app's window */
 
 static void say(Pet *p, const wchar_t *text, int ticks)
 {
@@ -647,6 +666,13 @@ static void build_extra_frames(Pet *p)
             double ph = 2 * M_PI * k / 6;
             compose_pose(p, fi, 1 + k, 14 + 30 * sin(ph), 205 + 6 * sin(2 * ph), 30 * sin(ph), -30 * sin(ph));
         }
+        static const double cg[8][4] = { { 82, 96, 20, -14 }, { 86, 92, 4, 2 }, { 82, 96, -16, 20 }, { 92, 104, -6, 58 },   /* conga: hands on the shoulders in front */
+                                         { 82, 96, -14, 20 }, { 86, 92, 2, 4 }, { 82, 96, 20, -16 }, { 92, 104, -48, 4 } };
+        for (int k = 0; k < 8; k++) compose_pose(p, fi, 7 + k, cg[k][0], cg[k][1], cg[k][2], cg[k][3]);
+        for (int k = 0; k < 8; k++) {                                                  /* sprint: arms pumping against long strides */
+            double ph = 2 * M_PI * k / 8;
+            compose_pose(p, fi, 15 + k, -62 * sin(ph) + 18, 62 * sin(ph) + 18, 52 * sin(ph), -52 * sin(ph));
+        }
     }
     for (int f = 0; f < 2; f++)
         for (int i = F_COUNT; i < NF; i++) {
@@ -737,6 +763,12 @@ static void rb_switch_frame(Pet *p, int frame)
     double theta = -p->rb[0].phi, w = p->rb[0].w;
     rb_begin_body(p, frame, ax, ay, theta, vax, vay, w);
 }
+static int hang_rect(Window w, int *x0, int *yt, int *x1, int *yb)
+{
+    if (w != CEIL_WIN) return win_rect(w, x0, yt, x1, yb);
+    *x0 = work_l; *x1 = work_r; *yt = work_t - 4000; *yb = work_t;    /* its "bottom edge" is the top of the screen */
+    return 1;
+}
 /* lowest point (sprite shape of `frame`) when drawn at angle theta about the feet anchor, relative to it */
 static double hull_bottom(Pet *p, int frame, double theta)
 {
@@ -764,7 +796,7 @@ static void walk_bounds(Pet *p, double *l, double *r, int *edge_l, int *edge_r)
 
 /* live geometry of one window, fetched at most once per frame; also last frame's, so the
    platform's velocity is known (a window being dragged or bounced carries/launches the pet) */
-static int live_get(Window w, int *wl, int *wt, int *pwl, int *pwt)
+static int live_get(Window w, int bot, int *wl, int *wt, int *pwl, int *pwt)
 {
     int slot = -1;
     for (int i = 0; i < LIVE_N; i++) if (g_live[i].w == w) { slot = i; break; }
@@ -776,13 +808,16 @@ static int live_get(Window w, int *wl, int *wt, int *pwl, int *pwt)
     if (g_live[slot].frame != g_frame) {
         int x0, yt, x1, yb;
         int had = g_live[slot].ok, ol = g_live[slot].wl, ot = g_live[slot].wt;
+        int oh = g_live[slot].h;
         g_live[slot].ok = win_rect(w, &x0, &yt, &x1, &yb);
-        if (g_live[slot].ok) { g_live[slot].wl = x0; g_live[slot].wt = yt; }
+        if (g_live[slot].ok) { g_live[slot].wl = x0; g_live[slot].wt = yt; g_live[slot].h = yb - yt; }
+        g_live[slot].ph = had ? oh : g_live[slot].h;
         g_live[slot].pwl = had ? ol : g_live[slot].wl; g_live[slot].pwt = had ? ot : g_live[slot].wt;
         g_live[slot].frame = g_frame;
     }
     if (!g_live[slot].ok) return 0;
     *wl = g_live[slot].wl; *wt = g_live[slot].wt; *pwl = g_live[slot].pwl; *pwt = g_live[slot].pwt;
+    if (bot) { *wt += g_live[slot].h; *pwt += g_live[slot].ph; }
     return 1;
 }
 static void plats_begin(void) { g_nplats = 0; g_nocc = 0; g_nhseg = 0; g_nwinfo = 0; }
@@ -808,17 +843,23 @@ static void plats_window(Window w, int x0, int yt, int x1, int yb, int is_plat)
             for (int k = 0; k < ns && g_nplats < MAX_PLATS; k++)
                 if (seg[k][1] - seg[k][0] >= 40) {
                     Plat *q = &g_plats[g_nplats++];
-                    q->win = w; q->x0 = seg[k][0]; q->x1 = seg[k][1]; q->y = yt; q->wl = x0; q->wt = yt;
+                    q->win = w; q->x0 = seg[k][0]; q->x1 = seg[k][1]; q->y = yt; q->wl = x0; q->wt = yt; q->bot = 0;
+                }
+            ns = cut_free(x0, x1, yb - 2, 0, g_nocc, seg, 32);       /* and its bottom edge, where that is visible */
+            for (int k = 0; k < ns && g_nplats < MAX_PLATS; k++)
+                if (seg[k][1] - seg[k][0] >= 80) {
+                    Plat *q = &g_plats[g_nplats++];
+                    q->win = w; q->x0 = seg[k][0]; q->x1 = seg[k][1]; q->y = yb; q->wl = x0; q->wt = yb; q->bot = 1;
                 }
         }
         if (g_nocc < MAX_OCC) { g_occ[g_nocc].x0 = x0; g_occ[g_nocc].y0 = yt; g_occ[g_nocc].x1 = x1; g_occ[g_nocc].y1 = yb; g_nocc++; }
 }
 /* the visible segment of window w nearest to x (segments are as of the last full refresh) */
-static Plat *find_seg(Window w, double near_x)
+static Plat *find_seg(Window w, double near_x, int bot)
 {
     Plat *best = NULL; double bd = 1e18;
     for (int i = 0; i < g_nplats; i++) {
-        if (g_plats[i].win != w) continue;
+        if (g_plats[i].win != w || g_plats[i].bot != bot) continue;
         double d = (near_x >= g_plats[i].x0 && near_x <= g_plats[i].x1) ? 0 : fabs(near_x - (g_plats[i].x0 + g_plats[i].x1) / 2.0);
         if (d < bd) { bd = d; best = &g_plats[i]; }
     }
@@ -826,6 +867,7 @@ static Plat *find_seg(Window w, double near_x)
 }
 /* ------------------------------------------------------------------ physics world */
 static RBWorld g_world;
+static unsigned char g_sfbot[MAX_PLATS + 8];
 static Window g_sfwin[MAX_PLATS + 8];      /* surface id -> window (0 = not a window) */
 #define SF_MAX (MAX_PLATS + 8)
 
@@ -881,13 +923,13 @@ static RBSurf plat_surface(Pet *p, const Plat *q, int id)
     int nearby = fabs(p->py - q->y) < 700 && p->px > q->x0 - 220 && p->px < q->x1 + 220;
     if (q->win == p->plat || q->win == p->tgt_win || nearby) {
         int wl, wt, pwl, pwt;
-        if (live_get(q->win, &wl, &wt, &pwl, &pwt)) {
+        if (live_get(q->win, q->bot, &wl, &wt, &pwl, &pwt)) {
             dx = wl - q->wl; dy = wt - q->wt;
             double ddx = wl - pwl, ddy = wt - pwt;
             pdy = dy - ddy; vsx = ddx / FRAME_DT; vsy = ddy / FRAME_DT;
         }
     }
-    g_sfwin[id] = q->win;
+    g_sfwin[id] = q->win; g_sfbot[id] = (unsigned char)q->bot;
     return rb_top(q->y + pdy, q->y + dy, q->x0 + dx, q->x1 + dx, vsx, vsy, id);
 }
 
@@ -908,7 +950,8 @@ static int flight_surfaces(Pet *p, RBSurf *out)
     if (p->flight == FLIGHT_TARGET && p->tgt_kind != TGT_PLAT) return n;   /* floor only */
     for (int i = 0; i < g_nplats && id < SF_MAX && n < SF_MAX; i++) {
         Plat *q = &g_plats[i];
-        if (p->flight == FLIGHT_TARGET && q->win != p->tgt_win) continue;
+        if (p->flight == FLIGHT_TARGET && (q->win != p->tgt_win || q->bot != p->tgt_bot)) continue;
+        if (p->flight != FLIGHT_TARGET && q->bot) continue;      /* a bottom edge only catches someone aiming for it */
         if (q->y < p->work_t + 40 * p->s || q->y >= p->work_b - 4) continue;
         out[n++] = plat_surface(p, q, id++);
     }
@@ -941,7 +984,7 @@ static int choose_throw_target(Pet *p)
         RBStats st; rb_step(b, 1, NULL, 0, sf, ns, &w, NULL, FRAME_DT, &st);
         for (int i = 0; i < g_nplats; i++) {
             Plat *q = &g_plats[i];
-            if (q->y < p->work_t + 40 * p->s || q->y >= p->work_b - 4) continue;
+            if (q->bot || q->y < p->work_t + 40 * p->s || q->y >= p->work_b - 4) continue;
             double lo = -1e18; for (int k = 0; k < b->n; k++) if (b->wx[k] >= q->x0 && b->wx[k] <= q->x1 && b->wy[k] > lo) lo = b->wy[k];
             if (!seen[i] && prevlow[i] > -1e17 && prevlow[i] <= q->y + 2 && lo > q->y && b->vy > 0) {
                 seen[i] = 1;
@@ -962,7 +1005,7 @@ static int choose_throw_target(Pet *p)
     if (r < 1.1 || !ncand) return 0;
     r -= 1.1;
     for (int i = 0; i < ncand; i++) {
-        if (r < weights[i]) { p->tgt_kind = TGT_PLAT; p->tgt_win = g_plats[cand[i]].win; return 1; }
+        if (r < weights[i]) { p->tgt_kind = TGT_PLAT; p->tgt_win = g_plats[cand[i]].win; p->tgt_bot = 0; return 1; }
         r -= weights[i];
     }
     return 0;
@@ -1211,7 +1254,7 @@ static void bleed_tick(Pet *p);
 static void body_box(Pet *p, double *mnx, double *mny, double *mxx, double *mxy);
 
 /* ------------------------------------------------------------------ behaviour */
-static const char *st_names[] = { "STAND", "WALK", "SIT", "FALL", "LAND", "DRAG", "WAVE", "SURPRISE", "PET", "CROUCH", "BYE", "RAGDOLL", "GETUP", "WHANG", "EDGE", "TALK", "HUG", "CHASE", "FLEE", "CARRY", "EVENT" };
+static const char *st_names[] = { "STAND", "WALK", "SIT", "FALL", "LAND", "DRAG", "WAVE", "SURPRISE", "PET", "CROUCH", "BYE", "RAGDOLL", "GETUP", "WHANG", "EDGE", "TALK", "HUG", "CHASE", "FLEE", "CARRY", "EVENT", "BRIDGE" };
 static void set_state(Pet *p, int s, int dur)
 {
     if (g_debug && p->st != s)
@@ -1221,6 +1264,7 @@ static void set_state(Pet *p, int s, int dur)
     p->st = s; p->st_t = 0; p->st_dur = dur; p->hop = 0; p->pt = 0;
     if (s != ST_WALK) p->climb_kind = 0;
     if (s != ST_CROUCH && s != ST_FALL && s != ST_LAND) { p->pounce = 0; p->chain = 0; }
+    if (s != ST_CROUCH && s != ST_FALL && s != ST_WHANG) p->job = 0;
 }
 static int on_ground(Pet *p)
 {
@@ -1237,7 +1281,7 @@ static int pick_other(Pet *p)
 {
     int c[WHO_COUNT], n = 0;
     for (int i = 0; i < WHO_COUNT; i++)
-        if (&g_pets[i] != p && idle_for_company(&g_pets[i]) && g_pets[i].plat == p->plat) c[n++] = i;
+        if (&g_pets[i] != p && idle_for_company(&g_pets[i]) && g_pets[i].plat == p->plat && g_pets[i].plat_bot == p->plat_bot) c[n++] = i;
     return n ? c[rand() % n] : -1;
 }
 static void drop_off(Pet *p)
@@ -1254,14 +1298,17 @@ static int hang_win_try(Pet *p);
 static int wall_grab_try(Pet *p);
 static void begin_edge_sit(Pet *p, int side);
 /* planned hop: choose target plat (or floor) up front, fly only to it */
+static int g_only_bot;
 static int try_jump(Pet *p)
 {
     static int cand[MAX_PLATS]; static double ctx_[MAX_PLATS];
+    int only_bot = g_only_bot;
     double g = GRAV;
     int n = 0;
     for (int i = 0; i < g_nplats; i++) {
         Plat *q = &g_plats[i];
-        if (q->win == p->plat) continue;
+        if (only_bot && !q->bot) continue;
+        if (q->win == p->plat && q->bot == p->plat_bot) continue;
         if (q->y < p->work_t + 70 * p->s || q->y > p->work_b - 30 * p->s) continue;
         double lo = q->x0 + 18 * p->s, hi = q->x1 - 18 * p->s;
         if (lo < p->work_l + half_w(p)) lo = p->work_l + half_w(p);
@@ -1273,7 +1320,7 @@ static int try_jump(Pet *p)
         if (fabs(tx - p->px) > 760 * p->s) continue;
         cand[n] = i; ctx_[n] = tx; n++;
     }
-    int total = n + (p->plat ? 1 : 0);
+    int total = n + (p->plat && !only_bot ? 1 : 0);
     if (!total) return 0;
     int k = rnd(0, total - 1);
     double tx, ty;
@@ -1281,7 +1328,8 @@ static int try_jump(Pet *p)
     if (k < n) {
         Plat *q = &g_plats[cand[k]];
         tx = ctx_[k]; ty = q->y;
-        p->tgt_kind = TGT_PLAT; p->tgt_win = q->win;
+        p->tgt_kind = TGT_PLAT; p->tgt_win = q->win; p->tgt_bot = q->bot;
+        if (q->win == p->plat) p->self_hop = 1;
     } else {
         ty = p->work_b;
         tx = clampd(p->px + (rnd(0, 1) ? 1 : -1) * rnd(120, 460) * p->s, p->work_l + half_w(p), p->work_r - half_w(p));   /* a leap off the ledge */
@@ -1416,6 +1464,15 @@ static int try_pounce(Pet *p);
 static void pounce_landed(Pet *p, int kind);
 static void solo_frame(Pet *p);
 static void ev_tick(void);
+static int try_ceiling(Pet *p);
+static int start_github(Pet *v, int answer);
+static int start_boost(Pet *v);
+static void wp_tick(void);
+static int start_bridge(void);
+static int start_shake(Pet *near_pet);
+static int start_pull(void);
+static int start_hang_party(void);
+static int start_stretch(void);
 static int ev_start(Pet *near_pet, int kind);
 static void choose_next(Pet *p)
 {
@@ -1425,6 +1482,8 @@ static void choose_next(Pet *p)
     if (rnd(0, 999) < 130 && try_cgrab(p)) return;                      /* now and then: leaps at the mouse pointer */
 #endif
     if (rnd(0, 99) < 14 && try_pounce(p)) return;                       /* jumps at a friend */
+    if (rnd(0, 99) < 7 && try_ceiling(p)) return;                       /* up to the top of the screen */
+    if (rnd(0, 99) < 6) { p->walk_follow = 0; p->walk_to = -1; p->facing = rnd(0, 1) ? -1 : 1; p->run_t = 120; set_state(p, ST_WALK, 110); return; }   /* a sprint */                       /* jumps at a friend */
     if (rnd(0, 99) < 22 && try_act(p)) return;                          /* a trick, mostly on a window */
     if (rnd(0, 99) < 7 && try_jump(p)) { p->chain = rnd(2, 4); return; }   /* window parkour: several hops in a row */
     if (r < 24 && try_jump(p)) return;
@@ -1455,13 +1514,13 @@ static void land_soft(Pet *p, double impact)
 }
 
 /* stand on window w (0 = the desktop floor): record its live geometry */
-static void attach_plat(Pet *p, Window w)
+static void attach_plat(Pet *p, Window w, int bot)
 {
-    p->plat = 0; p->gvy = 0; p->wt_n = 0;
+    p->plat_bot = bot; p->plat = 0; p->gvy = 0; p->wt_n = 0;
     if (!w) return;
     int wl, wt, pwl, pwt;
-    Plat *q = find_seg(w, p->px);
-    if (q && live_get(w, &wl, &wt, &pwl, &pwt)) {
+    Plat *q = find_seg(w, p->px, bot);
+    if (q && live_get(w, bot, &wl, &wt, &pwl, &pwt)) {
         double dx = wl - q->wl;
         p->plat = w; p->plat_x0 = (int)(q->x0 + dx); p->plat_x1 = (int)(q->x1 + dx); p->plat_wl = wl; p->plat_wt = wt;
     } else if (q) {
@@ -1479,7 +1538,13 @@ static void pet_knock(Pet *v, double vx, double vy, Window keep);
 static void ride_platform(Pet *p)
 {
     int wl, wt, pwl, pwt;
-    if (!live_get(p->plat, &wl, &wt, &pwl, &pwt)) { drop_off(p); return; }
+    if (!live_get(p->plat, p->plat_bot, &wl, &wt, &pwl, &pwt)) { drop_off(p); return; }
+    if (p->plat == g_quiet_win && g_frame < g_quiet_until) {   /* moved by the friends themselves: just stay on it */
+        int ddx = wl - p->plat_wl;
+        p->px += ddx; p->plat_x0 += ddx; p->plat_x1 += ddx; p->plat_wl = wl; p->plat_wt = wt; p->gvy = 0; p->wt_n = 0;
+        p->py = wt - frame_low(p, p->frame);
+        return;
+    }
     double dx = wl - p->plat_wl, dy = wt - p->plat_wt;
     /* surface velocity from a ~50 ms baseline: window moves arrive in uneven X updates, so a single
        frame's difference is too noisy to launch him with */
@@ -1508,7 +1573,7 @@ static void ride_platform(Pet *p)
         Window w = p->plat;
         p->plat = 0; p->rb_on = 0; p->leave_win = 0;
         p->vx = dx / FRAME_DT * 0.6; p->vy = p->gvy;
-        p->flight = FLIGHT_TARGET; p->tgt_kind = TGT_PLAT; p->tgt_win = w;
+        p->flight = FLIGHT_TARGET; p->tgt_kind = TGT_PLAT; p->tgt_win = w; p->tgt_bot = p->plat_bot;
         p->popping = p->jumping = 0;
         set_state(p, ST_FALL, 0);
         p->py = wt - frame_low(p, F_FALL0) + free_y;
@@ -1523,11 +1588,11 @@ static void track_plat(Pet *p, int refreshed)
 {
     if (!p->plat || !refreshed) return;
     if (!on_ground(p) && p->st != ST_BYE && p->st != ST_GETUP) return;
-    Plat *q = find_seg(p->plat, p->px);
+    Plat *q = find_seg(p->plat, p->px, p->plat_bot);
     int wl, wt, pwl, pwt;
     /* he stands only on a part of the window that is actually visible:
        covered / minimised / closed top edge -> he falls */
-    if (!q || !live_get(p->plat, &wl, &wt, &pwl, &pwt)) { if (p->st == ST_GETUP) { p->plat = 0; } else drop_off(p); return; }
+    if (!q || !live_get(p->plat, p->plat_bot, &wl, &wt, &pwl, &pwt)) { if (p->st == ST_GETUP) { p->plat = 0; } else drop_off(p); return; }
     double sh = wl - q->wl;
     if (!seg_contains(q, p->px - sh)) { if (p->st == ST_GETUP) { p->plat = 0; } else drop_off(p); return; }
     p->plat_x0 = (int)(q->x0 + sh); p->plat_x1 = (int)(q->x1 + sh);
@@ -1693,6 +1758,8 @@ static double limb_speed(Pet *p)
 
 static int hit_is_floor_like(RBStats *st) { return st->touching && st->hit_ny < -0.5; }
 static Window hit_window(RBStats *st) { return st->hit_id >= 0 ? g_sfwin[st->hit_id] : 0; }
+static int hit_bot(RBStats *st) { return st->hit_id >= 0 ? g_sfbot[st->hit_id] : 0; }
+static int job_wall_try(Pet *p);
 
 static void fall_frame(Pet *p)
 {
@@ -1700,13 +1767,15 @@ static void fall_frame(Pet *p)
     flight_physics(p, 1, &st);
     p->frame = sit_body(p) ? p->rb_frame : F_FALL0;
     if (p->flight == FLIGHT_TARGET && p->tgt_kind == TGT_PLAT && p->tgt_win && p->rb_on && wall_grab_try(p)) return;     /* ran into the wall of his target window */
+    if (p->tgt_kind == TGT_WALL && job_wall_try(p)) return;
     if (p->tgt_kind == TGT_HANG && hang_win_try(p)) return;        /* jumped up to a window: grabs its bottom edge */
     if (p->tgt_kind == TGT_HANG && p->vy > 80) { p->tgt_kind = TGT_FLOOR; p->tgt_win = 0; }    /* missed it */
     if (fabs(p->vx) > 50 && fabs(p->angle) < 0.4) p->facing = p->vx < 0 ? -1 : 1;
     if (hit_is_floor_like(&st) && p->vy > -30) {
         double imp = st.impact;
         Window sw = hit_window(&st);
-        attach_plat(p, sw);
+        int sb = hit_bot(&st);
+        attach_plat(p, sw, sb);
         p->popping = p->jumping = 0;
         p->py = ground_y(p) - frame_low(p, F_LAND);
         double hardv = p->hop_soft ? 1800.0 : HARD_LANDING;       /* a hop he chose himself is landed on his feet from higher up */
@@ -1714,7 +1783,7 @@ static void fall_frame(Pet *p)
         if (imp > hardv || fabs(wrap_pi(p->angle)) > 0.45) {
             /* a hard landing: he crumples, topples and tumbles (real rigid-body bounce) */
             p->flight = FLIGHT_TARGET;
-            if (sw) { p->tgt_kind = TGT_PLAT; p->tgt_win = sw; } else { p->tgt_kind = TGT_FLOOR; p->tgt_win = 0; }
+            if (sw) { p->tgt_kind = TGT_PLAT; p->tgt_win = sw; p->tgt_bot = sb; } else { p->tgt_kind = TGT_FLOOR; p->tgt_win = 0; }
             p->plat = 0;
             RBody *b = &p->rb[0];
             b->vy = -imp * 0.22; b->vx = p->vx * 0.7 + (rnd(0, 1) ? 1 : -1) * imp * 0.12;
@@ -1765,7 +1834,7 @@ static void ragdoll_frame(Pet *p)
     if (p->dead) {                                       /* down: he stays down (a pool spreads under him) */
         if (p->rest_t > 0.45 && st.touching) {
             double mnx, mny, mxx, mxy; body_box(p, &mnx, &mny, &mxx, &mxy);
-            p->dead_on = st.hit_ny < -0.5 ? hit_window(&st) : 0;
+            p->dead_on = st.hit_ny < -0.5 ? hit_window(&st) : 0; p->plat_bot = hit_bot(&st);
             p->pool_x = p->rb[0].x; p->pool_y = mxy; p->dead_rest = 1;
         } else if (p->rest_t <= 0) p->dead_rest = 0;
         return;
@@ -1775,12 +1844,12 @@ static void ragdoll_frame(Pet *p)
         Window sw = st.touching && st.hit_ny < -0.5 ? hit_window(&st) : 0;
         {   /* never teleport: stand up only on something he is really lying on */
             double mnx, mny, mxx, mxy; body_box(p, &mnx, &mny, &mxx, &mxy);
-            if (sw) { int wl, wt, pwl, pwt; if (!live_get(sw, &wl, &wt, &pwl, &pwt) || b->y > wt + 8 * p->s) sw = 0; }
+            if (sw) { int wl, wt, pwl, pwt; if (!live_get(sw, hit_bot(&st), &wl, &wt, &pwl, &pwt) || b->y > wt + 8 * p->s) sw = 0; }
             if (!sw && mxy < p->work_b - 40 * p->s && p->pt < 20.0) { p->rest_t = 0; return; }
         }
         if (sit_body(p) && !p->limbs) { rb_switch_frame(p, F_FALL0); b = &p->rb[0]; }
         p->rd_phi0 = b->phi; p->rd_ax = p->px;
-        attach_plat(p, sw);
+        attach_plat(p, sw, hit_bot(&st));
         p->vx = p->vy = 0; p->rg_t = 0;
         set_state(p, ST_GETUP, 0);
         if (rnd(0, 1)) say(p, pick(CHARS[p->who].getup), 55);
@@ -2377,6 +2446,12 @@ static void end_drag(Pet *p)
     int hard = was_limp || sp > 380 / g_sens || fabs(b->w) > 2.5 / g_sens;
     if (hard) {
         choose_throw_target(p);                     /* a real throw: pick ONE landing platform now */
+        for (int i = 0; i < g_nplats; i++) {        /* let go just above a window's bottom edge: stands there */
+            Plat *q = &g_plats[i];
+            if (!q->bot || p->px < q->x0 || p->px > q->x1 || q->y >= p->work_b - 30 * p->s) continue;
+            if (p->py > q->y - 70 * p->s && p->py < q->y + 16 * p->s && fabs(p->vx) + fabs(p->vy) < 400) {
+                p->flight = FLIGHT_TARGET; p->tgt_kind = TGT_PLAT; p->tgt_win = q->win; p->tgt_bot = 1; break; }
+        }
         set_state(p, ST_RAGDOLL, 0);
         limbs_begin(p);
         if (sp > 700) {
@@ -2599,7 +2674,7 @@ static void stand_up_on(Pet *p, Window w, double x, double y)
 {
     RBody *t = &p->rb[p->bidx[L_TORSO] >= 0 ? p->bidx[L_TORSO] : 0];
     p->rd_phi0 = t->phi; p->rd_ax = x; p->px = x; p->py = y;
-    attach_plat(p, w);
+    attach_plat(p, w, 0);
     if (!p->plat) { release_scripted(p, 0); return; }
     p->vx = p->vy = 0; p->rg_t = 0; p->hang_phase = 0; p->wh_climb = 0;
     set_state(p, ST_GETUP, 0);
@@ -2609,7 +2684,7 @@ static void stand_up_on(Pet *p, Window w, double x, double y)
 static int scripted_grab(Pet *p, Window w, int wall, double gx, double gy)
 {
     int x0, yt, x1, yb;
-    if (!win_rect(w, &x0, &yt, &x1, &yb)) return 0;
+    if (!hang_rect(w, &x0, &yt, &x1, &yb)) return 0;
     if (!p->limbs) { rb_switch_frame(p, F_FALL0); limbs_begin(p); }
     if (!p->limbs || p->bidx[L_ARM_NEAR] < 0) return 0;
     limbs_hang_pose(p);
@@ -2669,7 +2744,7 @@ static int try_climb_wall(Pet *p, int kind)
             if (rnd(0, nc++) == 0) { pick_i = i; px_ = sx; g_cw_gy = gyy; }
         }
     } else {                                                            /* from the top of a window: down its wall, round to the underside */
-        if (!p->plat) return 0;
+        if (!p->plat || p->plat_bot) return 0;
         int x0, yt, x1, yb;
         if (!win_rect(p->plat, &x0, &yt, &x1, &yb)) return 0;
         if (x1 - x0 >= pw - 40 || yb - yt < 130 * s || yb + hs * 1.1 > p->work_b - 12) return 0;
@@ -2699,7 +2774,7 @@ static int try_hang(Pet *p)
     int best = -1; double bx = 0, bn = 0;
     for (int i = 0; i < g_nhseg; i++) {
         HSeg *q = &g_hseg[i];
-        if (q->kind != 0 || q->win == p->plat) continue;
+        if (q->kind != 0 || q->win == p->plat || (g_want_hang && q->win != g_want_hang)) continue;
         int x0, yt, x1, yb;
         if (!win_rect(q->win, &x0, &yt, &x1, &yb)) continue;
         if (x1 - x0 >= (p->work_r - p->work_l) - 40 && yb - yt >= (p->work_b - p->work_t) - 80) continue;   /* maximised */
@@ -2738,7 +2813,7 @@ static void body_box(Pet *p, double *mnx, double *mny, double *mxx, double *mxy)
 static int hang_win_try(Pet *p)
 {
     int x0, yt, x1, yb;
-    if (!win_rect(p->tgt_win, &x0, &yt, &x1, &yb)) { p->tgt_kind = TGT_FLOOR; p->tgt_win = 0; return 0; }
+    if (!hang_rect(p->tgt_win, &x0, &yt, &x1, &yb)) { p->tgt_kind = TGT_FLOOR; p->tgt_win = 0; return 0; }
     double mnx, mny, mxx, mxy; body_box(p, &mnx, &mny, &mxx, &mxy);
     if (mnx > mxx) return 0;
     double cx = (mnx + mxx) / 2;
@@ -2771,7 +2846,7 @@ static int wall_grab_try(Pet *p)
 static void whang_frame(Pet *p)
 {
     int x0, yt, x1, yb;
-    if (!win_rect(p->wh_win, &x0, &yt, &x1, &yb) || !p->limbs) { release_scripted(p, 1); return; }   /* the window is gone */
+    if (!hang_rect(p->wh_win, &x0, &yt, &x1, &yb) || !p->limbs) { release_scripted(p, 1); return; }   /* the window is gone */
     double dt = FRAME_DT;
     if (p->hang_phase == 2) {
         p->wh_t += dt;
@@ -2788,6 +2863,7 @@ static void whang_frame(Pet *p)
                     drag_frame(p); return;
                 }
             } else if (p->wh_t > p->wh_dur) {
+                if (p->job) { release_scripted(p, 0); return; }
                 if (!p->wh_climb) { if (climb_room(p, yt) && rnd(0, 99) < 75) p->wh_climb = 1; else { release_scripted(p, 0); return; } }
                 p->wh_dy -= 110 * p->s * dt;
             }
@@ -2798,14 +2874,14 @@ static void whang_frame(Pet *p)
         }
         if (p->wh_climb) {                                           /* climbing up into the window, over its top edge */
             p->tg_y -= 120 * p->s * dt;
-            if (covered_by_above(p->wh_win, p->tg_x, p->tg_y) || !find_seg(p->wh_win, p->tg_x)) { release_scripted(p, 0); return; }
+            if (covered_by_above(p->wh_win, p->tg_x, p->tg_y) || !find_seg(p->wh_win, p->tg_x, 0)) { release_scripted(p, 0); return; }
             if (p->tg_y <= yt + 6) { stand_up_on(p, p->wh_win, p->tg_x, yt); return; }
         } else {
             HSeg *hs = hseg_at(p->wh_win, 0, p->tg_x, 10);
             if (!hs) { release_scripted(p, 0); return; }              /* his handhold is covered (another window came to the front) */
             if (p->wh_pause > 0) p->wh_pause -= dt;
             else {
-                p->wh_dx += p->wh_dir * 80 * p->s * dt;              /* hand over hand along the bottom edge */
+                if (!p->job) p->wh_dx += p->wh_dir * 80 * p->s * dt;              /* hand over hand along the bottom edge */
                 double lo = hs->a - x0 + 24 * p->s, hi = hs->b - x0 - 24 * p->s;
                 if (hi < lo) { release_scripted(p, 0); return; }
                 if (p->wh_dx < lo) { p->wh_dx = lo; p->wh_dir = 1; p->wh_pause = 0.5 + 0.1 * rnd(0, 8); }
@@ -2814,7 +2890,7 @@ static void whang_frame(Pet *p)
             }
             p->tg_y = yb;
             if (p->wh_t > p->wh_dur) {
-                if (rnd(0, 99) < 55 && yb - yt > 50 && climb_room(p, yt) && find_seg(p->wh_win, p->tg_x)) { p->wh_climb = 1; if (p->b_life <= 0) say(p, pick(CHARS[p->who].wave), 60); }
+                if (rnd(0, 99) < 55 && yb - yt > 50 && climb_room(p, yt) && find_seg(p->wh_win, p->tg_x, 0)) { p->wh_climb = 1; if (p->b_life <= 0) say(p, pick(CHARS[p->who].wave), 60); }
                 else { release_scripted(p, 0); return; }
             }
         }
@@ -2827,8 +2903,8 @@ static void whang_frame(Pet *p)
 static int try_edge(Pet *p)
 {
     if (!RAGDOLL_LIMBS || !p->plat || !on_ground(p) || p->st == ST_SIT) return 0;
-    Plat *q = find_seg(p->plat, p->px);
-    if (!q) return 0;
+    Plat *q = find_seg(p->plat, p->px, 0);
+    if (!q || p->plat_bot) return 0;
     int side = (q->x1 - p->px) < (p->px - q->x0) ? 1 : -1;
     if (rnd(0, 3) == 0) side = -side;
     p->edge_pending = side; p->facing = side; p->walk_follow = 0; p->walk_to = -1;
@@ -2888,6 +2964,7 @@ static void poke(Pet *p)
 {
     if (p->st == ST_BYE) return;
     evil_touch(p);
+    if (p->st == ST_BRIDGE) { say(p, L"not now!", 40); return; }
     if (p->st == ST_SIT && p->sit_sleep) { p->sit_sleep = 0; say(p, pick(CHARS[p->who].wake), 80); set_state(p, ST_STAND, 60); return; }
     if (p->st == ST_RAGDOLL || p->st == ST_GETUP || p->st == ST_WHANG || p->st == ST_EDGE || p->partner >= 0) { say(p, pick(CHARS[p->who].click), 50); return; }
     say(p, pick(CHARS[p->who].click), p->st == ST_FALL ? 50 : 60);
@@ -2897,7 +2974,7 @@ static void poke(Pet *p)
 static void rub(Pet *p, int cx, int cy)
 {
     if (p->pressed || p->dragging || p->st == ST_BYE || p->st == ST_FALL || p->st == ST_DRAG ||
-        p->st == ST_RAGDOLL || p->st == ST_GETUP || p->st == ST_WHANG || p->st == ST_EDGE) return;
+        p->st == ST_RAGDOLL || p->st == ST_GETUP || p->st == ST_WHANG || p->st == ST_EDGE || p->st == ST_BRIDGE) return;
     double hx, hy; head_center(p, &hx, &hy);
     double r = FS(p)->head_r10 * 0.1 * p->s * 1.25 + 4;
     if ((cx - hx) * (cx - hx) + (cy - hy) * (cy - hy) > r * r) return;
@@ -3015,7 +3092,7 @@ static void step(Pet *p)
             if (p->st == ST_FLEE) { p->facing = -p->facing; nx = p->px + p->facing * spd; }
         }
         p->px = clampd(nx, left, right);
-        p->frame = F_WALK0 + (p->st_t / 2) % 6;
+        p->frame = XF_SPRINT0 + (p->st_t / 2) % 8; p->angle = p->facing * 0.14;
         if (p->st == ST_CHASE && fabs(o->px - p->px) < 24 * p->s) {
             say(p, pick(CHARS[p->who].catch_), 45);
             if (--p->tag_left <= 0) {
@@ -3067,7 +3144,8 @@ static void step(Pet *p)
             }
             p->facing = dx < 0 ? -1 : 1;
         }
-        p->frame = F_WALK0 + (p->st_t / (p->run_t > 0 ? 2 : 4)) % 6;
+        if (p->run_t > 0) { p->frame = XF_SPRINT0 + (p->st_t / 2) % 8; p->angle = p->facing * 0.14; }
+        else p->frame = F_WALK0 + (p->st_t / 4) % 6;
         p->px += p->facing * (32.0 / 24.0) * p->s * (p->run_t > 0 ? 2.3 : 1.0);
         if (p->px <= left || p->px >= right) {
             int at_edge = (p->px <= left && edge_l) || (p->px >= right && edge_r);
@@ -3129,7 +3207,7 @@ static void step(Pet *p)
 
     case ST_EVENT:
         p->act_t += p->act != ACT_GROUP;
-        if (p->act != ACT_GROUP) solo_frame(p);                  /* (group events are run by ev_tick) */
+        if (p->act != ACT_GROUP && p->act != ACT_SCENE) solo_frame(p);   /* (group events and scenes have their own ticks) */
         if (p->st == ST_EVENT && p->st_t >= p->st_dur) act_end(p);
         break;
 
@@ -3184,7 +3262,7 @@ static void phys_frame(Pet *p)
             if (p->rb_frame != F_FALL0) rb_switch_frame(p, F_FALL0);
             RBStats st; flight_physics(p, 1, &st);
             if (hit_is_floor_like(&st) && p->vy > -30) {
-                attach_plat(p, hit_window(&st));
+                attach_plat(p, hit_window(&st), hit_bot(&st));
                 p->py = ground_y(p) - frame_low(p, F_STAND);
                 p->vx = p->vy = 0; p->angle = 0; p->rb_on = 0; p->popping = p->jumping = 0;
             }
@@ -3287,7 +3365,7 @@ static void pets_collide(void)
     PetCol pc[WHO_COUNT]; int np = 0;
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];
-        if (!p->alive || p->st == ST_BYE || p->alpha < 128 || p->popping || p->first_landing) continue;   /* a jumping pet is solid too */
+        if (!p->alive || p->st == ST_BYE || p->st == ST_BRIDGE || p->alpha < 128 || p->popping || p->first_landing) continue;   /* a jumping pet is solid too */
         PetCol *c = &pc[np]; memset(c, 0, sizeof *c); c->p = p;
         if (p->rb_on && p->nrb > 0) {
             for (int k = 0; k < p->nrb; k++) { RBody *b = &p->rb[k]; b->c = cos(b->phi); b->s = sin(b->phi); c->b[c->n++] = b; }
@@ -3305,6 +3383,7 @@ static void pets_collide(void)
     }
     for (int a = 0; a < np; a++) for (int b = a + 1; b < np; b++) {
         PetCol *A = &pc[a], *B = &pc[b];
+        if (A->p->job || B->p->job) continue;                 /* off to hang somewhere: nobody gets in the way */
         if ((A->p->pounce > 1 && A->p->pounce_who == B->p->who) || (B->p->pounce > 1 && B->p->pounce_who == A->p->who)) continue;   /* leapfrog / hug: no collision */
         if (!A->p->rb_on && !B->p->rb_on) continue;           /* two pets on their feet walk through each other */
         double maxc = 0, kx = 0, ky = 0; int touched = 0;
@@ -3362,7 +3441,7 @@ static void spawn(int who, Pet *near_pet)
             if (near_pet->plat_x1 - 10 * p->s < hi) hi = near_pet->plat_x1 - 10 * p->s;
             if (lo > hi) lo = hi = near_pet->px;
             p->py = near_pet->plat_wt;
-            p->plat = near_pet->plat; p->plat_x0 = near_pet->plat_x0; p->plat_x1 = near_pet->plat_x1;
+            p->plat = near_pet->plat; p->plat_bot = near_pet->plat_bot; p->plat_x0 = near_pet->plat_x0; p->plat_x1 = near_pet->plat_x1;
             p->plat_wl = near_pet->plat_wl; p->plat_wt = near_pet->plat_wt;
         }
         p->px = clampd(near_pet->px + off, lo, hi);
@@ -3531,7 +3610,7 @@ static void revive(Pet *p)
     if (p->st == ST_RAGDOLL && p->rb_on && !p->dragging) {           /* gets up where he lies */
         if (sit_body(p) && !p->limbs) rb_switch_frame(p, F_FALL0);
         p->rd_phi0 = p->rb[0].phi; p->rd_ax = p->px;
-        attach_plat(p, p->dead_on);
+        attach_plat(p, p->dead_on, p->plat_bot);
         p->vx = p->vy = 0; p->rg_t = 0;
         set_state(p, ST_GETUP, 0);
     }
@@ -3617,6 +3696,7 @@ static void plat_blood_clear(void);
 /* ------------------------------------------------------------------ menu commands */
 static void handle_cmd(Pet *p, int cmd)
 {
+    if (cmd == IDM_WINMOVE) { g_winmove = !g_winmove; ini_put(L"General", L"move_windows", g_winmove); return; }
     if (cmd >= IDM_BRING && cmd < IDM_BRING + WHO_COUNT) { spawn(cmd - IDM_BRING, p); return; }
     if (cmd >= IDM_SET && cmd < IDM_SET + 50) {
         int g = (cmd - IDM_SET) / 10, o = (cmd - IDM_SET) % 10;
@@ -3666,6 +3746,18 @@ static void handle_cmd(Pet *p, int cmd)
     }
     if (!p || !p->alive) return;
     if (cmd == IDM_GROUP) { if (!ev_start(p, 0)) say(p, L"need 3 of us together!", 70); return; }
+    if (cmd == IDM_TRICK) { if (on_ground(p)) { end_inter(p); if (p->st == ST_SIT) set_state(p, ST_STAND, 40); try_act(p); } return; }
+    if (cmd == IDM_BRIDGE) { if (!start_bridge()) say(p, L"need 3+ of us and two windows with a gap", 90); return; }
+    if (cmd == IDM_SHAKE) { if (!start_shake(p)) say(p, L"put me on a window first", 70); return; }
+    if (cmd == IDM_PULL) { if (!start_pull() && !start_hang_party()) say(p, L"need two of us at a window", 70); return; }
+    if (cmd == IDM_STRETCH) { if (!start_stretch()) say(p, L"need two of us near a window", 70); return; }
+    if (cmd >= IDM_GH && cmd <= IDM_GHNO) {
+        if (!start_github(p, cmd == IDM_GH ? -1 : cmd == IDM_GHYES)) say(p, g_pets[WHO_TREY].alive ? L"trey has to be next to us" : L"...", 70);
+        return;
+    }
+    if (cmd == IDM_BOOST) { if (!start_boost(p)) say(p, L"need two helpers next to me", 80); return; }
+    if (cmd == IDM_CEIL) { if (on_ground(p)) { if (p->st == ST_SIT) set_state(p, ST_STAND, 40); if (!try_ceiling(p)) say(p, L"can't", 40); } return; }
+    if (cmd == IDM_BOTTOM) { if (on_ground(p)) { end_inter(p); g_only_bot = 1; int ok = try_jump(p); g_only_bot = 0; if (!ok) say(p, L"can't reach one", 60); } return; }
     if (cmd == IDM_REVIVE) { revive(p); return; }
     if (cmd == IDM_PATCH) { patch_up(p); return; }
     int wardrobe = (cmd >= IDM_ACC && cmd < IDM_ACC + ACC_COUNT) || (cmd >= IDM_CSLOT && cmd < IDM_CSIZE + 3) ||
@@ -3824,7 +3916,7 @@ static void core_frame(int legacy, int refreshed)
         phys_frame(p);
         if (p->st == ST_BYE && p->alpha <= 0) { despawn(p); continue; }
     }
-    if (legacy) ev_tick();
+    if (legacy) { static int once; if (!once) { once = 1; g_winmove = ini_get(L"General", L"move_windows", 1); } ev_tick(); wp_tick(); }
     pets_collide();
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];

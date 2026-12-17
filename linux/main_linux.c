@@ -388,6 +388,17 @@ static int is_ours(Window w)
     for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i].alive && g_pets[i].pdat && (PW(&g_pets[i])->wnd == w || PW(&g_pets[i])->bub == w)) return 1;
     return 0;
 }
+static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
+{
+    int x0, yt, x1, yb;
+    if (!win_rect(w, &x0, &yt, &x1, &yb)) return;
+    XEvent e; memset(&e, 0, sizeof e);                      /* ask the window manager; static gravity = client coordinates */
+    e.xclient.type = ClientMessage; e.xclient.window = w; e.xclient.format = 32;
+    e.xclient.message_type = XInternAtom(dpy, "_NET_MOVERESIZE_WINDOW", False);
+    e.xclient.data.l[0] = 10 | (((dx || dy) ? 3 : 0) << 8) | (((dw || dh) ? 12 : 0) << 8) | (2 << 12);
+    e.xclient.data.l[1] = x0 + dx; e.xclient.data.l[2] = yt + dy; e.xclient.data.l[3] = x1 - x0 + dw; e.xclient.data.l[4] = yb - yt + dh;
+    XSendEvent(dpy, root_win, False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
+}
 static void refresh_plats(void)
 {
     plats_begin();
@@ -819,6 +830,7 @@ static Menu *physics_menu(void)
     }
     SEP(m);
     ITEM(m, L"Friends may grab the cursor", IDM_CGRAB, g_cgrab);
+    ITEM(m, L"Friends may move windows", IDM_WINMOVE, g_winmove);
     return m;
 }
 static Menu *accessories_menu(Pet *p)
@@ -869,7 +881,6 @@ static Menu *build_menu(Pet *p)
         ITEM(m, L"Wave", IDM_WAVE, 0);
         ITEM(m, L"Sit down", IDM_SIT, 0);
         ITEM(m, L"Follow my cursor", IDM_FOLLOW, 0);
-        ITEM(m, L"Group activity (3+ friends)", IDM_GROUP, 0);
         ITEM(m, L"Jump onto a window", IDM_JUMP, 0);
         ITEM(m, L"Hang from a window", IDM_HANG, 0);
         ITEM(m, L"Sit on a ledge", IDM_EDGE, 0);

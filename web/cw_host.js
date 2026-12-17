@@ -143,6 +143,19 @@ Module.cw = (function () {
     return n;
   }
 
+  /* the friends push the page around: shift (CSS translate) and widen an element */
+  function nudge(id, dx, dy, dw, dh) {
+    for (var i = 0; i < els.length; i++) {
+      var e = els[i];
+      if (elIds.get(e) !== id) continue;
+      var o = e.cwOff || (e.cwOff = { x: 0, y: 0 });
+      o.x += dx / dpr; o.y += dy / dpr; e.style.translate = o.x + 'px ' + o.y + 'px';
+      if (dw) e.style.width = (e.offsetWidth + dw / dpr) + 'px';
+      if (dh) e.style.height = (e.offsetHeight + dh / dpr) + 'px';
+      return;
+    }
+  }
+
   /* ---------- settings ---------- */
   function store(s) { try { localStorage.setItem('clockwise-family', s); } catch (e) {} }
   function load(buf, cap) {

@@ -369,6 +369,43 @@ static int win_rect(Window w, int *x0, int *yt, int *x1, int *yb)
     if (!d || ![d[(id)kCGWindowIsOnscreen] boolValue]) return 0;          /* closed or minimised */
     return info_rect(d, x0, yt, x1, yb);
 }
+/* Moving another app's window takes the Accessibility permission (System Settings > Privacy & Security). We ask once. */
+extern AXError _AXUIElementGetWindow(AXUIElementRef el, CGWindowID *wid);
+static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
+{
+    static int asked;
+    if (!AXIsProcessTrusted()) {
+        if (!asked) { asked = 1; AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{ (__bridge id)kAXTrustedCheckOptionPrompt : @YES }); }
+        return;
+    }
+    static CGWindowID cached; static AXUIElementRef el;
+    if (cached != (CGWindowID)w || !el) {
+        if (el) { CFRelease(el); el = NULL; }
+        NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)w));
+        pid_t pid = [[list.firstObject objectForKey:(id)kCGWindowOwnerPID] intValue];
+        if (!pid) return;
+        AXUIElementRef app = AXUIElementCreateApplication(pid);
+        AXUIElementSetMessagingTimeout(app, 0.05f);              /* a hung app must not hang the pets */
+        CFTypeRef wins = NULL;
+        if (AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &wins) == kAXErrorSuccess && wins) {
+            for (id o in (__bridge NSArray *)wins) {
+                CGWindowID id_ = 0;
+                if (_AXUIElementGetWindow((__bridge AXUIElementRef)o, &id_) == kAXErrorSuccess && id_ == (CGWindowID)w) { el = (AXUIElementRef)CFRetain((__bridge CFTypeRef)o); break; }
+            }
+            CFRelease(wins);
+        }
+        CFRelease(app);
+        cached = (CGWindowID)w;
+        if (!el) return;
+    }
+    CFTypeRef pv = NULL, sv = NULL; CGPoint pt; CGSize sz;
+    if (AXUIElementCopyAttributeValue(el, kAXPositionAttribute, &pv) != kAXErrorSuccess) { CFRelease(el); el = NULL; return; }
+    if (AXUIElementCopyAttributeValue(el, kAXSizeAttribute, &sv) != kAXErrorSuccess) { CFRelease(pv); return; }
+    AXValueGetValue((AXValueRef)pv, kAXValueCGPointType, &pt); AXValueGetValue((AXValueRef)sv, kAXValueCGSizeType, &sz);
+    CFRelease(pv); CFRelease(sv);
+    if (dx || dy) { pt.x += dx; pt.y += dy; AXValueRef v = AXValueCreate(kAXValueCGPointType, &pt); AXUIElementSetAttributeValue(el, kAXPositionAttribute, v); CFRelease(v); }
+    if (dw || dh) { sz.width += dw; sz.height += dh; AXValueRef v = AXValueCreate(kAXValueCGSizeType, &sz); AXUIElementSetAttributeValue(el, kAXSizeAttribute, v); CFRelease(v); }
+}
 static void refresh_plats(void)
 {
     plats_begin();
@@ -642,6 +679,7 @@ static NSMenu *physics_menu(void)
     }
     add_sep(m);
     add_item(m, @"Friends may grab the cursor", IDM_CGRAB, g_cgrab);
+    add_item(m, @"Friends may move windows", IDM_WINMOVE, g_winmove);
     return m;
 }
 static NSMenu *accessories_menu(Pet *p)
@@ -691,7 +729,6 @@ static NSMenu *build_menu(Pet *p)
         add_item(m, @"Wave", IDM_WAVE, 0);
         add_item(m, @"Sit down", IDM_SIT, 0);
         add_item(m, @"Follow my cursor", IDM_FOLLOW, 0);
-        add_item(m, @"Group activity (3+ friends)", IDM_GROUP, 0);
         add_item(m, @"Jump onto a window", IDM_JUMP, 0);
         add_item(m, @"Hang from a window", IDM_HANG, 0);
         add_item(m, @"Sit on a ledge", IDM_EDGE, 0);

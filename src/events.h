@@ -1,8 +1,10 @@
 /* Things pets do beyond the basics: group events (3 or more friends), solo tricks on windows, and jumping at each
  * other. Included by core.h just before step(). Everything here runs in ST_EVENT, a standing state, so riding a
  * moving window, falling off a closed one, being picked up or knocked over all work as usual. */
-enum { ACT_BALANCE = 1, ACT_BOUNCE, ACT_KNOCK, ACT_PATROL, ACT_PEEK, ACT_SLIDE, ACT_DANCE, ACT_GROUP = 100 };
-enum { EV_NONE, EV_CHAT, EV_DANCE, EV_CONGA, EV_RACE, EV_HUG, EV_NAP, EV_LEAPFROG, EV_WAVE, EV_COUNT };
+enum { ACT_BALANCE = 1, ACT_BOUNCE, ACT_KNOCK, ACT_PATROL, ACT_PEEK, ACT_SLIDE, ACT_DANCE, ACT_STOMP,
+       ACT_FLIP, ACT_CARTWHEEL, ACT_HEADSTAND, ACT_PUSHUPS, ACT_SNEEZE, ACT_MOONWALK, ACT_SHIVER, ACT_LAUGH, ACT_SNEAK,
+       ACT_PIROUETTE, ACT_VICTORY, ACT_BOW, ACT_KARATE, ACT_SCENE = 99, ACT_GROUP = 100 };
+enum { EV_NONE, EV_CHAT, EV_DANCE, EV_CONGA, EV_RACE, EV_HUG, EV_NAP, EV_LEAPFROG, EV_WAVE, EV_PYRAMID, EV_COUNT };
 static struct { int kind, t, phase, dir, turn, n, m[WHO_COUNT]; unsigned next; double x; } g_ev;
 
 static const wchar_t *EV_OPEN[] = { L"group meeting!!", L"okay everyone listen", L"so. who ate my snack", L"what's everyone doing later",
@@ -31,6 +33,7 @@ static void act_begin(Pet *p, int act, int ticks)
     p->act = act; p->act_t = 0; p->act_n = 0;
     p->frame = F_STAND;
 }
+static int try_job_jump(Pet *p, Window w, int wall);
 static void act_end(Pet *p) { p->act = 0; p->angle = 0; p->hop = 0; if (p->st == ST_EVENT) set_state(p, ST_STAND, rnd(30, 80)); }
 /* one tick of walking towards x; returns 1 when there */
 static int ev_walk(Pet *p, double x, double spd)
@@ -45,6 +48,14 @@ static int ev_walk(Pet *p, double x, double spd)
     return 0;
 }
 
+static void act_nudge_stomp(Pet *p, int step);
+static int try_ceiling(Pet *p);
+/* a turn about the middle of the body (the drawing rotates about the feet): th radians, feet `up` px off the ground */
+static void spin_pose(Pet *p, double th, double up)
+{
+    double r = stand_height(p) * 0.5;
+    p->angle = th; p->px = p->act_x - sin(th) * r; p->hop = -up - r * (1 - cos(th));
+}
 /* -------------------------------------------------------------- solo tricks, mostly on top of windows */
 static int try_act(Pet *p)
 {
@@ -54,12 +65,21 @@ static int try_act(Pet *p)
     int act;
     if (p->plat && room) { static const int w[] = { ACT_BALANCE, ACT_BOUNCE, ACT_KNOCK, ACT_PATROL, ACT_PEEK, ACT_SLIDE, ACT_DANCE }; act = w[rnd(0, 6)]; }
     else act = rnd(0, 1) ? ACT_DANCE : ACT_BOUNCE;
+    if (rnd(0, 99) < 60) act = rnd(ACT_FLIP, ACT_KARATE);       /* a trick that works anywhere */
+    if (p->plat && !p->plat_bot && rnd(0, 99) < 10) act = ACT_STOMP;
     act_begin(p, act, 600);
+    p->act_x = p->px;
     if (act == ACT_BALANCE || act == ACT_PATROL || act == ACT_PEEK || act == ACT_SLIDE) {
         p->act_dir = p->px - l < r - p->px ? 1 : -1;                 /* head for the far end */
         if (act == ACT_PEEK) p->act_dir = -p->act_dir;               /* (peeking: the near one) */
     }
-    if (p->b_life <= 0) say(p, act == ACT_BALANCE ? ANY_OF(BALANCE_L) : act == ACT_BOUNCE ? ANY_OF(BOUNCE_L) : act == ACT_KNOCK ? ANY_OF(KNOCK_L) :
+    if (act >= ACT_FLIP) {
+        static const wchar_t *tl[] = { L"watch this", L"hup!", L"ta-da", L"look, no hands", L"ah... ah...", L"hee hee", L"brr", L"hahaha", L"shhh", L"spin!", L"yesss!", L"thank you, thank you", L"HI-YA!" };
+        static const signed char ti[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+        if (p->b_life <= 0) say(p, tl[ti[act - ACT_FLIP]], 45);
+        return 1;
+    }
+    if (p->b_life <= 0) say(p, act == ACT_STOMP ? L"STOMP!" : act == ACT_BALANCE ? ANY_OF(BALANCE_L) : act == ACT_BOUNCE ? ANY_OF(BOUNCE_L) : act == ACT_KNOCK ? ANY_OF(KNOCK_L) :
                               act == ACT_DANCE ? ANY_OF(EV_DANCE_L) : act == ACT_SLIDE ? ANY_OF(SLIDE_L) : pick(CHARS[p->who].window), 55);
     return 1;
 }
@@ -109,7 +129,7 @@ static void solo_frame(Pet *p)
         if (p->act_n < 12) { p->frame = F_LAND; return; }
         p->facing = p->act_dir;
         p->px += p->act_dir * p->s * 6.0;
-        p->frame = p->act_n < 24 ? XF_RUN0 + (p->act_n / 2) % 6 : F_LAND;
+        p->frame = p->act_n < 24 ? XF_SPRINT0 + (p->act_n / 2) % 8 : F_LAND;
         p->angle = p->act_n >= 24 ? p->act_dir * 0.22 : 0;
         if ((p->act_dir > 0 && p->px >= r) || (p->act_dir < 0 && p->px <= l)) {
             p->act = 0; p->angle = 0;
@@ -120,6 +140,90 @@ static void solo_frame(Pet *p)
             set_state(p, ST_FALL, 0); say(p, L"YAHOO!", 45);
         }
         break;
+    case ACT_STOMP: {                                       /* jumps on the window again and again until it shakes */
+        int u = t % 24, k = t / 24;
+        if (k >= 6 || !p->plat) { p->hop = 0; act_end(p); return; }
+        double v = u < 16 ? u / 16.0 : 0;
+        p->hop = -4 * v * (1 - v) * 46 * p->s;
+        p->frame = u < 16 ? XF_LEAP : F_LAND;
+        if (u >= 16 && u < 24) act_nudge_stomp(p, u - 16);
+        break;
+    }
+    case ACT_FLIP: {
+        double u = clampd((t - 8) / 26.0, 0, 1);
+        spin_pose(p, -p->facing * 2 * M_PI * u, 4 * u * (1 - u) * 90 * p->s);
+        p->frame = t < 8 || u >= 1 ? F_LAND : F_SIT;
+        if (t > 46) act_end(p);
+        break;
+    }
+    case ACT_CARTWHEEL:
+        p->act_x = clampd(p->act_x + p->facing * 3.4 * p->s, l, r);
+        spin_pose(p, p->facing * t / 14.0 * M_PI, 0);
+        p->frame = XF_LEAP;
+        if (t >= 28 || p->act_x <= l || p->act_x >= r) { p->angle = 0; p->px = p->act_x; act_end(p); }
+        break;
+    case ACT_HEADSTAND: {
+        double u = t < 14 ? t / 14.0 : t > 80 ? clampd((94 - t) / 14.0, 0, 1) : 1;
+        spin_pose(p, M_PI * u + (u >= 1 ? 0.07 * sin(t * 0.3) : 0), 0);
+        p->frame = (t / 12) % 2 ? XF_LEAP : F_STAND;
+        if (t > 94) { p->px = p->act_x; act_end(p); }
+        break;
+    }
+    case ACT_PUSHUPS: {
+        double u = fabs(sin(t * 0.2));
+        p->angle = p->facing * (M_PI / 2 - 0.12 - 0.22 * u); p->px = p->act_x - p->facing * stand_height(p) * 0.45; p->hop = -3 * p->s;
+        p->frame = XF_LEAP;
+        if (t > 110) { p->px = p->act_x; act_end(p); }
+        break;
+    }
+    case ACT_SNEEZE:
+        p->frame = t < 30 ? F_SURPRISED : t < 44 ? F_LAND : F_STAND;
+        p->angle = t < 30 ? -p->facing * 0.012 * t : t < 44 ? p->facing * 0.4 : 0;
+        if (t == 30) say(p, L"ACHOO!!", 40);
+        if (t > 60) act_end(p);
+        break;
+    case ACT_MOONWALK:
+        p->act_x = clampd(p->act_x - p->facing * 1.5 * p->s, l, r);
+        p->px = p->act_x; p->frame = F_WALK0 + (t / 4) % 6;
+        if (t > 80) act_end(p);
+        break;
+    case ACT_SHIVER:
+        p->px = p->act_x + (t % 4 < 2 ? 1.6 : -1.6) * p->s; p->frame = F_SURPRISED;
+        if (t > 70) { p->px = p->act_x; act_end(p); }
+        break;
+    case ACT_LAUGH:
+        p->angle = 0.11 * sin(t * 0.9); p->hop = -fabs(sin(t * 0.55)) * 5 * p->s;
+        p->frame = (t / 7) % 2 ? F_PET0 : F_PET1;
+        if (t > 70) act_end(p);
+        break;
+    case ACT_SNEAK:
+        p->act_x = clampd(p->act_x + p->facing * 0.6 * p->s, l, r);
+        p->px = p->act_x; p->angle = p->facing * 0.2; p->frame = (t / 14) % 2 ? F_LAND : F_WALK0 + (t / 14) % 6;
+        if (t > 120) act_end(p);
+        break;
+    case ACT_PIROUETTE:
+        if (t % 5 == 0) p->facing = -p->facing;
+        p->hop = -fabs(sin(t * 0.2)) * 18 * p->s; p->frame = XF_LEAP;
+        if (t > 60) act_end(p);
+        break;
+    case ACT_VICTORY: {
+        double u = (t % 20) / 20.0;
+        p->hop = -4 * u * (1 - u) * 26 * p->s; p->frame = XF_LEAP;
+        if (t >= 80) act_end(p);
+        break;
+    }
+    case ACT_BOW:
+        p->angle = p->facing * 0.55 * sin(clampd(t / 56.0, 0, 1) * M_PI); p->frame = F_STAND;
+        if (t > 64) act_end(p);
+        break;
+    case ACT_KARATE: {
+        int k = (t / 12) % 3;
+        p->frame = k == 0 ? XF_CONGA0 + 3 : k == 1 ? F_LAND : XF_CONGA0 + 7;
+        p->angle = k == 1 ? 0 : -p->facing * 0.18;
+        if (t % 24 == 2) say(p, L"HI-YA!", 20);
+        if (t > 72) act_end(p);
+        break;
+    }
     case ACT_DANCE:
         p->frame = (t / 24) % 2 ? F_WAVE0 + (t / 6) % 2 : (t / 8) % 2 ? XF_LEAP : F_STAND;
         p->hop = -fabs(sin(t * 0.26)) * 11 * p->s;
@@ -133,7 +237,7 @@ static void solo_frame(Pet *p)
 /* -------------------------------------------------------------- jumping at each other (1 tackle, 2 leapfrog, 3 hug) */
 static int try_pounce_at(Pet *p, Pet *o, int kind)
 {
-    if (!on_ground(p) || p->st == ST_SIT || p->rb_on || p->rope || !on_ground(o) || o->plat != p->plat || o->rope) return 0;
+    if (!on_ground(p) || p->st == ST_SIT || p->rb_on || p->rope || !on_ground(o) || o->plat != p->plat || o->plat_bot != p->plat_bot || o->rope) return 0;
     double d = o->px - p->px, dir = d < 0 ? -1 : 1, s = p->s, g = GRAV;
     if (fabs(d) < 50 * s || fabs(d) > 620 * s) return 0;
     double l, r; int el, er; walk_bounds(p, &l, &r, &el, &er);
@@ -146,7 +250,7 @@ static int try_pounce_at(Pet *p, Pet *o, int kind)
     end_inter(p);
     p->facing = (int)dir;
     p->flight = FLIGHT_TARGET; p->angvel = 0; p->angle = 0;
-    p->tgt_kind = p->plat ? TGT_PLAT : TGT_FLOOR; p->tgt_win = p->plat;
+    p->tgt_kind = p->plat ? TGT_PLAT : TGT_FLOOR; p->tgt_win = p->plat; p->tgt_bot = p->plat_bot;
     p->hop_soft = 1; p->self_hop = 1;
     set_state(p, ST_CROUCH, 8);
     p->pounce = kind; p->pounce_who = o->who;
@@ -187,7 +291,7 @@ static int ev_start(Pet *near_pet, int kind)
         int c[WHO_COUNT], n = 0;
         for (int i = 0; i < WHO_COUNT; i++) {
             Pet *p = &g_pets[i];
-            if (p->alive && !p->dead && !p->rb_on && !p->rope && !p->pressed && on_ground(p) && p->st != ST_PET && p->plat == q->plat && p->work_l == q->work_l) c[n++] = i;
+            if (p->alive && !p->dead && !p->rb_on && !p->rope && !p->pressed && on_ground(p) && p->st != ST_PET && p->plat == q->plat && p->plat_bot == q->plat_bot && p->work_l == q->work_l) c[n++] = i;
         }
         if (n > nb) { nb = n; memcpy(best, c, sizeof(int) * n); }
         if (near_pet) break;
@@ -204,6 +308,8 @@ static int ev_start(Pet *near_pet, int kind)
     double mid = 0; for (int i = 0; i < nb; i++) mid += g_pets[best[i]].px; mid /= nb;
     double x0 = clampd(mid - gap * (nb - 1) / 2, l, r - gap * (nb - 1));
     if (kind == EV_RACE) x0 = l;
+    int cdir = mid < (l + r) / 2 ? 1 : -1;
+    if (kind == EV_CONGA) x0 = cdir > 0 ? l : r - gap * (nb - 1);       /* the whole line starts at one end and travels across */
     g_ev.kind = kind; g_ev.t = 0; g_ev.phase = 0; g_ev.turn = 0; g_ev.n = nb; g_ev.x = 0;
     g_ev.dir = mid < (l + r) / 2 ? 1 : -1;
     for (int i = 0; i < nb; i++) {
@@ -211,9 +317,10 @@ static int ev_start(Pet *near_pet, int kind)
         act_begin(p, ACT_GROUP, 1200);
         p->act_x = kind == EV_RACE ? x0 + i * half_w(f) * 0.35 : x0 + i * gap;
     }
+    if (kind == EV_CONGA && cdir > 0) for (int i = 0; i < nb / 2; i++) { int t = g_ev.m[i]; g_ev.m[i] = g_ev.m[nb - 1 - i]; g_ev.m[nb - 1 - i] = t; }   /* m[0] = the one in front */
     say(&g_pets[best[rnd(0, nb - 1)]], kind == EV_CHAT ? ANY_OF(EV_OPEN) : kind == EV_DANCE ? L"dance party!!" : kind == EV_CONGA ? L"conga line!!" :
         kind == EV_RACE ? L"race you all!" : kind == EV_HUG ? L"GROUP HUG" : kind == EV_NAP ? L"nap time..." :
-        kind == EV_LEAPFROG ? L"leapfrog!!" : L"do the wave!", 60);
+        kind == EV_LEAPFROG ? L"leapfrog!!" : kind == EV_PYRAMID ? L"pyramid!!" : L"do the wave!", 60);
     return 1;
 }
 /* once per behaviour tick */
@@ -236,7 +343,7 @@ static void ev_tick(void)
     if (g_ev.phase == 0) {                                  /* gather */
         int there = 0;
         for (int i = 0; i < n; i++) { Pet *p = &g_pets[g_ev.m[i]]; p->act_t++; if (ev_walk(p, p->act_x, ev_speed(p))) { there++; p->facing = p->px < mid ? 1 : -1; } }
-        if (there == n || t > 260) { g_ev.phase = 1; g_ev.t = 0; }
+        if (there == n || t > 260) { g_ev.phase = 1; g_ev.t = 0; g_ev.x = g_ev.kind == EV_PYRAMID ? mid : 0; }
         return;
     }
     for (int i = 0; i < n; i++) {
@@ -273,19 +380,39 @@ static void ev_tick(void)
     case EV_HUG:   if (t % 40 == 5)  say(&g_pets[g_ev.m[rnd(0, n - 1)]], ANY_OF(EV_HUG_L), 36); if (t > 170) ev_stop(); break;
     case EV_NAP:   if (t % 90 == 80) { Pet *p = &g_pets[g_ev.m[rnd(0, n - 1)]]; say(p, pick(CHARS[p->who].zzz), 50); } if (t > 520) ev_stop(); break;
     case EV_WAVE:  if (t > (n * 8 + 30) * 3) ev_stop(); break;
-    case EV_CONGA: {                                        /* the leader wanders, everyone else stays in line behind */
+    case EV_CONGA: {                                        /* one behind the other, all facing the way they're going */
         double l, r; int el, er; walk_bounds(lead, &l, &r, &el, &er);
         double gap = half_w(lead) * 2.0;
-        if (lead->px >= r - 2) g_ev.dir = -1; else if (lead->px <= l + 2) g_ev.dir = 1;
-        lead->facing = g_ev.dir; lead->px = clampd(lead->px + g_ev.dir * ev_speed(lead) * 0.55, l, r);
-        lead->frame = F_WALK0 + (t / 4) % 6; lead->hop = -fabs(sin(t * 0.3)) * 6 * lead->s;
-        for (int i = 1; i < n; i++) {
+        lead->px = clampd(lead->px + g_ev.dir * ev_speed(lead) * 0.45, l, r);
+        for (int i = 0; i < n; i++) {
             Pet *p = &g_pets[g_ev.m[i]];
-            ev_walk(p, lead->px - g_ev.dir * gap * i, ev_speed(p) * 0.9);
-            p->hop = -fabs(sin((t - i * 4) * 0.3)) * 6 * p->s;
+            if (i) p->px += clampd(lead->px - g_ev.dir * gap * i - p->px, -ev_speed(p), ev_speed(p));
+            p->facing = g_ev.dir;
+            int step = (t / 4) % 8;                        /* step, step, step, KICK (and again, other leg) */
+            p->frame = XF_CONGA0 + step;
+            p->hop = step % 4 == 3 ? -7 * p->s : -(step % 2) * 2 * p->s;
+            p->angle = g_ev.dir * 0.07;
         }
         if (t % 60 == 20) say(&g_pets[g_ev.m[rnd(0, n - 1)]], ANY_OF(EV_CONGA_L), 36);
-        if (t > 330) ev_stop();
+        if (t > 40 && (g_ev.dir > 0 ? lead->px >= r - 2 : lead->px <= l + 2)) ev_stop();
+        break;
+    }
+    case EV_PYRAMID: {                                      /* climb on each other: rows of n, n-1, ... */
+        int base = n >= 6 ? 3 : 2, i = 0;
+        double h = stand_height(lead) * 0.62, w = half_w(lead) * 2.0;
+        for (int row = 0; i < n; row++) {
+            int in_row = base - row > 0 ? base - row : 1;
+            for (int k = 0; k < in_row && i < n; k++, i++) {
+                Pet *p = &g_pets[g_ev.m[i]];
+                double x = g_ev.x + (k - (in_row - 1) / 2.0) * w;
+                double u = clampd((t - i * 14) / 22.0, 0, 1);
+                p->px += (x - p->px) * (u >= 1 ? 1 : u * 0.3);
+                p->hop = -u * row * h - 4 * u * (1 - u) * h * (row ? 1 : 0);
+                p->frame = u < 1 && u > 0 ? XF_LEAP : row && t > n * 14 + 40 ? F_WAVE0 + (t / 8) % 2 : F_STAND;
+            }
+        }
+        if (t == n * 14 + 40) say(&g_pets[g_ev.m[n - 1]], L"top of the world!!", 60);
+        if (t > n * 14 + 150) { for (int k = 0; k < n; k++) g_pets[g_ev.m[k]].hop = 0; ev_stop(); }
         break;
     }
     case EV_RACE:
@@ -301,7 +428,7 @@ static void ev_tick(void)
                     g_ev.x = t; say(p, ANY_OF(EV_WIN), 70);
                 }
                 p->frame = F_WAVE0 + (t / 6) % 2;
-            } else p->frame = XF_RUN0 + (t / 2) % 6;
+            } else { p->frame = XF_SPRINT0 + (t / 2) % 8; p->angle = p->facing * 0.14; p->hop = -((t / 2) % 4 == 1) * 5 * p->s; }
         }
         if (g_ev.x && t > g_ev.x + 75) { Pet *p = &g_pets[g_ev.m[rnd(0, n - 1)]]; if (p->b_life <= 0) say(p, ANY_OF(EV_LOSE), 60); ev_stop(); }
         break;
@@ -332,3 +459,4 @@ static void ev_tick(void)
     }
     }
 }
+#include "winplay.h"
