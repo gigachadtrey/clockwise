@@ -178,7 +178,7 @@ static void heli_tick(void)
     if (!g_heli.on) return;
     if (!puppet_of(g_heli.who, PUP_HELI) || !puppet_of(g_heli.v, PUP_HELI)) { heli_end(); return; }
     Pet *p = &g_pets[g_heli.who], *o = &g_pets[g_heli.v];
-    if (!g_heli.near) {                                  /* walks up to them first */
+    if (!g_heli.close_by) {                                  /* walks up to them first */
         o->frame = F_STAND;
         if (!near_walk(p, o->px, 90 * p->s)) {
             if (++g_heli.wait > 12 * TPS) { g_heli.on = 0; p->pup = o->pup = PUP_NONE; set_state(p, ST_STAND, 60); set_state(o, ST_STAND, 60); }
