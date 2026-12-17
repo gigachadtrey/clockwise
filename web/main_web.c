@@ -681,7 +681,7 @@ EMSCRIPTEN_KEEPALIVE void cw_frame(double now)
         g_bq_t = 0;
         int who = g_bq[0]; memmove(g_bq, g_bq + 1, (size_t)(--g_bq_n) * sizeof(int));
         Pet *near_p = g_bq_anchor >= 0 && g_bq_anchor < WHO_COUNT && g_pets[g_bq_anchor].alive ? &g_pets[g_bq_anchor] : NULL;
-        if (!g_pets[who].alive) spawn(who, near_p);
+        if (!g_pets[who].alive) spawn(who, NULL);
     }
     poll_pointer();
     int guard = 0, nst = 0, si = 0; double tn = g_next;

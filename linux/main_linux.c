@@ -1041,7 +1041,7 @@ static void show_menu(Pet *p)
     open = 0;
     p = who >= 0 ? &g_pets[who] : NULL;
     if (!cmd || (p && !p->alive)) return;
-    if (cmd == IDM_BRING_ALL) { for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) spawn(i, p); return; }
+    if (cmd == IDM_BRING_ALL) { g_bring = 1; return; }
     if (cmd == IDM_CUSTOM_LOAD) { if (p) choose_custom_image(p); return; }
     handle_cmd(p, cmd);
 }

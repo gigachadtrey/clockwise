@@ -92,7 +92,7 @@ enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRIS
        ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY, ST_EVENT, ST_BRIDGE };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
    with one arm raised. They keep the head and torso of the standing pose, so head / joint tables are the standing ones. */
-enum { AN_CLAP, AN_CHEER, AN_BALANCE, AN_JACKS, AN_POINT, AN_DAB, AN_FLEX, AN_KICK, AN_PUNCH, AN_SHRUG, AN_GUITAR, AN_MARCH, AN_STRETCH, AN_DISCO, AN_SNEEZE, AN_SHIVER, AN_PULL, AN_COUNT };
+enum { AN_CLAP, AN_CHEER, AN_BALANCE, AN_JACKS, AN_POINT, AN_DAB, AN_FLEX, AN_KICK, AN_PUNCH, AN_SHRUG, AN_GUITAR, AN_MARCH, AN_STRETCH, AN_DISCO, AN_SNEEZE, AN_SHIVER, AN_PULL, AN_SWING, AN_COUNT };
 #define AN_IDLE AN_SNEEZE            /* the ones before this are also done just for fun */
 #define XF_COUNT (23 + AN_COUNT * 2)
 #define NF (F_COUNT + XF_COUNT)
@@ -237,7 +237,7 @@ typedef struct Pet {
     uint32_t *rot_buf; int rot_cap;          /* reusable rotation scratch buffer */
     int rub_dir, rub_rev, rub_idle, rub_x, rub_y; double rub_dist; int pet_say_t;
     Window plat; int plat_x0, plat_x1, plat_wl, plat_wt;   /* standing window (live geometry) */
-    int pup, pup_t, pup_phase, web, warp; double sx[2], sy[2];   /* stunts.h */
+    int pup, pup_t, pup_phase, web; double wvx, wvy, web_len; Window web_win; double sx[2], sy[2];   /* stunts.h */
     int plat_bot, tgt_bot, tgt_side, job; double tgt_y, from_x, from_y;   /* on a bottom edge / aiming at one; window jobs */
     double gvy;                              /* vertical velocity of the surface he stands on (px/s) */
     double wt_hist[4], wl_hist[4]; int wt_n;  /* last window-top / left-edge positions (velocity from a short baseline) */
@@ -309,7 +309,28 @@ static unsigned g_frame;
 static int g_gun, g_weapon, g_gun_sound = 1;
 
 static int alive_count(void) { int n = 0; for (int i = 0; i < WHO_COUNT; i++) n += g_pets[i].alive; return n; }
-static const FrameSet *fs_of(int set) { return set == SET_TREY ? &TREY_FS : set == SET_CIRCUIT ? &CIRCUIT_FS : set == SET_PIERRE ? &PIERRE_FS : set == SET_ROCK ? &ROCK_FS : set == SET_KAI ? &KAI_FS : set == SET_PLAYERZ ? &PLAYERZ_FS : set == SET_DEW ? &DEW_FS : set == SET_MAXI ? &MAXI_FS : &cw_sets[set]; }
+#define CW_PADX 40                              /* extra room round every picture, grid units */
+#define CW_PADT 14
+#define CW_PADB 16
+#define CV_W (CW_GRID_W + 2 * CW_PADX)          /* the canvas pets are drawn on */
+#define CV_H (CW_GRID_H + CW_PADT + CW_PADB)
+#define CV_GROUND (CW_GROUND_Y + CW_PADT)
+static const FrameSet *fs_raw(int set) { return set == SET_TREY ? &TREY_FS : set == SET_CIRCUIT ? &CIRCUIT_FS : set == SET_PIERRE ? &PIERRE_FS : set == SET_ROCK ? &ROCK_FS : set == SET_KAI ? &KAI_FS : set == SET_PLAYERZ ? &PLAYERZ_FS : set == SET_DEW ? &DEW_FS : set == SET_MAXI ? &MAXI_FS : &cw_sets[set]; }
+static void fs_shift(short *xy) { xy[0] += CW_PADX * 10; xy[1] += CW_PADT * 10; }
+static const FrameSet *fs_of(int set)          /* the set with every picture coordinate moved onto the canvas */
+{
+    static FrameSet *c[SET_COUNT];
+    if (!c[set]) {
+        FrameSet *f = (FrameSet *)malloc(sizeof *f); *f = *fs_raw(set);
+        for (int d = 0; d < 2; d++) for (int i = 0; i < F_COUNT; i++) {
+            fs_shift(f->head[d][i]);
+            for (int j = 0; j < RD_NJOINT; j++) fs_shift(f->joint[d][i][j]);
+        }
+        for (int d = 0; d < 6; d++) for (int j = 0; j < LJ_COUNT; j++) fs_shift(f->ljoint[d][j]);
+        c[set] = f;
+    }
+    return c[set];
+}
 static const FrameSet *FS(Pet *p) { return fs_of(p->set); }
 static double wrap_pi(double a) { while (a > M_PI) a -= 2 * M_PI; while (a < -M_PI) a += 2 * M_PI; return a; }
 
@@ -472,9 +493,11 @@ static int frame_pts(Pet *p, int fi, int fr, float pts[11][2], float ox, float o
 
 static int has_extras(Pet *p) { return p->nwounds || p->wear[0].px || p->wear[1].px || p->wear[2].px; }
 
+static void need_frame(Pet *p, int fi, int i);      /* poses are drawn when first used */
 /* the frame he shows, with wounds and accessories drawn on (cached until something changes) */
 static const uint32_t *dressed(Pet *p, int fi, int fr)
 {
+    need_frame(p, fi, fr);
     const uint32_t *src = p->frm[fi][fr];
     if (!has_extras(p) || !src) return src;
     if (p->dress && p->dress_frame == fr && p->dress_fi == fi && p->dress_gen == p->gen) return p->dress;
@@ -519,21 +542,31 @@ static const uint32_t *set_words(int set)
 }
 
 static void build_extra_frames(Pet *p);
+#define PSRC_W (CV_W * CW_SS)
+#define PSRC_H (CV_H * CW_SS)
+static uint32_t *scale_padded(const uint32_t *src, int fw, int fh, Taps *tx, Taps *ty)
+{
+    uint32_t *big = (uint32_t *)calloc((size_t)PSRC_W * PSRC_H, 4);
+    for (int y = 0; y < SRC_H; y++) memcpy(big + (size_t)(y + CW_PADT * CW_SS) * PSRC_W + CW_PADX * CW_SS, src + (size_t)y * SRC_W, (size_t)SRC_W * 4);
+    uint32_t *out = scale_img(big, PSRC_W, PSRC_H, fw, fh, tx, ty);
+    free(big);
+    return out;
+}
 static void rescale(Pet *p)
 {
     p->s = g_size * (p->dpi_k > 0 ? p->dpi_k : 1.0);
-    int fw = (int)lround(CW_GRID_W * p->s), fh = (int)lround(CW_GRID_H * p->s);
+    int fw = (int)lround(CV_W * p->s), fh = (int)lround(CV_H * p->s);
     if (fw < 8) fw = 8; if (fh < 8) fh = 8;
     const uint32_t *words = set_words(p->set);
     uint32_t *src = (uint32_t *)malloc((size_t)SRC_W * SRC_H * 4);
     Taps *tx = (Taps *)malloc(sizeof(Taps) * fw), *ty = (Taps *)malloc(sizeof(Taps) * fh);
-    make_taps(SRC_W, fw, tx); make_taps(SRC_H, fh, ty);
+    make_taps(PSRC_W, fw, tx); make_taps(PSRC_H, fh, ty);
     for (int f = 0; f < 2; f++)
         for (int i = 0; i < F_COUNT; i++) {
             free(p->frm[f][i]);
             if (words) {
                 rle_decode(words + FS(p)->off[f][i], src, SRC_W * SRC_H);
-                p->frm[f][i] = scale_img(src, SRC_W, SRC_H, fw, fh, tx, ty);
+                p->frm[f][i] = scale_padded(src, fw, fh, tx, ty);
             } else p->frm[f][i] = (uint32_t *)calloc((size_t)fw * fh, 4);
         }
     free(src); free(tx); free(ty);
@@ -547,7 +580,7 @@ static void rescale(Pet *p)
             double lowest = 0;
             for (int y = fh - 1; y >= 0 && lowest == 0; y--)
                 for (int x = 0; x < fw; x++) if ((fr[(size_t)y * fw + x] >> 24) > 110) { lowest = y + 1; break; }
-            p->low[f][i] = lowest - CW_GROUND_Y * p->s;
+            p->low[f][i] = lowest - CV_GROUND * p->s;
             if (!rb_shape_from_alpha(&p->shp[f][i], fr, fw, fh, 110, NULL)) {
                 /* empty frame: a 1px body so nothing divides by zero */
                 static uint32_t one = 0xff000000u; rb_shape_from_alpha(&p->shp[f][i], &one, 1, 1, 110, NULL);
@@ -562,9 +595,9 @@ static void rescale(Pet *p)
             if (!words) continue;
             uint32_t *s2 = (uint32_t *)malloc((size_t)SRC_W * SRC_H * 4);
             Taps *tx2 = (Taps *)malloc(sizeof(Taps) * fw), *ty2 = (Taps *)malloc(sizeof(Taps) * fh);
-            make_taps(SRC_W, fw, tx2); make_taps(SRC_H, fh, ty2);
+            make_taps(PSRC_W, fw, tx2); make_taps(PSRC_H, fh, ty2);
             rle_decode(words + FS(p)->loff[f][l], s2, SRC_W * SRC_H);
-            p->lay[f][l] = scale_img(s2, SRC_W, SRC_H, fw, fh, tx2, ty2);
+            p->lay[f][l] = scale_padded(s2, fw, fh, tx2, ty2);
             free(s2); free(tx2); free(ty2);
             if (rb_shape_from_alpha(&p->part[f][l], p->lay[f][l], fw, fh, 110, NULL)) total += p->part[f][l].area;
             else { free(p->lay[f][l]); p->lay[f][l] = NULL; }
@@ -661,22 +694,17 @@ static void compose_pose(Pet *p, int fi, int xf, double a_far, double a_near, do
     free(a); free(b2);
     p->frm[fi][F_COUNT + xf] = out;
 }
-static void build_extra_frames(Pet *p)
+static void build_extra_frames(Pet *p)          /* forget them all: need_frame draws each one when it is first wanted */
 {
-    for (int fi = 0; fi < 2; fi++) {
-        for (int k = 0; k < XF_COUNT; k++) { free(p->frm[fi][F_COUNT + k]); p->frm[fi][F_COUNT + k] = NULL; }
-        compose_pose(p, fi, 0, 165, 205, -26, 20);                                    /* leap: reaching up, legs trailing */
-        for (int k = 0; k < 6; k++) {                                                  /* running with one hand held up high */
-            double ph = 2 * M_PI * k / 6;
-            compose_pose(p, fi, 1 + k, 14 + 30 * sin(ph), 205 + 6 * sin(2 * ph), 30 * sin(ph), -30 * sin(ph));
-        }
+    for (int f = 0; f < 2; f++)
+        for (int i = F_COUNT; i < NF; i++) { free(p->frm[f][i]); p->frm[f][i] = NULL; rb_free(&p->shp[f][i]); p->low[f][i] = 0; }
+}
+static void need_frame(Pet *p, int fi, int i)
+{
+    if (i < F_COUNT || i >= NF || p->frm[fi][i]) return;
+    int x = i - F_COUNT;
         static const double cg[8][4] = { { 82, 96, 20, -14 }, { 86, 92, 4, 2 }, { 82, 96, -16, 20 }, { 92, 104, -6, 58 },   /* conga: hands on the shoulders in front */
                                          { 82, 96, -14, 20 }, { 86, 92, 2, 4 }, { 82, 96, 20, -16 }, { 92, 104, -48, 4 } };
-        for (int k = 0; k < 8; k++) compose_pose(p, fi, 7 + k, cg[k][0], cg[k][1], cg[k][2], cg[k][3]);
-        for (int k = 0; k < 8; k++) {                                                  /* sprint: arms pumping against long strides */
-            double ph = 2 * M_PI * k / 8;
-            compose_pose(p, fi, 15 + k, -62 * sin(ph) + 18, 62 * sin(ph) + 18, 52 * sin(ph), -52 * sin(ph));
-        }
         static const double an[AN_COUNT][2][4] = {      /* far arm, near arm, far leg, near leg (degrees) */
             { { 55, 72, 0, 0 }, { 88, 104, 0, 0 } },        { { 150, -150, 0, 0 }, { 168, -168, -10, 10 } },
             { { -82, 82, 0, 0 }, { -96, 96, 0, 0 } },       { { -18, 18, 0, 0 }, { 155, -155, -30, 30 } },
@@ -686,31 +714,31 @@ static void build_extra_frames(Pet *p)
             { { 68, 30, -18, 18 }, { 74, 56, -18, 18 } },   { { 34, -34, 0, 62 }, { -34, 34, 62, 0 } },
             { { 178, 182, 0, 0 }, { -140, 140, -6, 6 } },   { { -40, 155, -24, 0 }, { -155, 40, 0, 24 } },
             { { 20, 140, 0, 0 }, { 45, 65, -10, 10 } },     { { -42, 42, -4, 4 }, { -58, 58, 4, -4 } },     /* sneeze, shiver */
-            { { 72, 88, -18, 26 }, { 46, 62, -28, 38 } } };                                             /* pull */
-        for (int k = 0; k < AN_COUNT; k++) for (int q = 0; q < 2; q++) compose_pose(p, fi, 23 + k * 2 + q, an[k][q][0], an[k][q][1], an[k][q][2], an[k][q][3]);
-    }
-    for (int f = 0; f < 2; f++)
-        for (int i = F_COUNT; i < NF; i++) {
-            rb_free(&p->shp[f][i]);
-            uint32_t *fr = p->frm[f][i];
-            double lowest = 0;
-            for (int y = p->fh - 1; y >= 0 && lowest == 0; y--)
-                for (int x = 0; x < p->fw; x++) if ((fr[(size_t)y * p->fw + x] >> 24) > 110) { lowest = y + 1; break; }
-            p->low[f][i] = lowest - CW_GROUND_Y * p->s;
-            if (!rb_shape_from_alpha(&p->shp[f][i], fr, p->fw, p->fh, 110, NULL)) { static uint32_t one = 0xff000000u; rb_shape_from_alpha(&p->shp[f][i], &one, 1, 1, 110, NULL); }
-        }
+            { { 72, 88, -18, 26 }, { 46, 62, -28, 38 } },
+            { { 176, 184, -30, -14 }, { 176, 184, 32, 48 } } };                                        /* hanging by the hands */                                             /* pull */
+    if (x == 0) compose_pose(p, fi, x, 165, 205, -26, 20);                              /* leap: reaching up, legs trailing */
+    else if (x < 7) { double ph = 2 * M_PI * (x - 1) / 6; compose_pose(p, fi, x, 14 + 30 * sin(ph), 205 + 6 * sin(2 * ph), 30 * sin(ph), -30 * sin(ph)); }   /* one hand held up high */
+    else if (x < 15) compose_pose(p, fi, x, cg[x - 7][0], cg[x - 7][1], cg[x - 7][2], cg[x - 7][3]);
+    else if (x < 23) { double ph = 2 * M_PI * (x - 15) / 8; compose_pose(p, fi, x, -62 * sin(ph) + 18, 62 * sin(ph) + 18, 52 * sin(ph), -52 * sin(ph)); }   /* sprint */
+    else { int k = (x - 23) / 2, q = (x - 23) % 2; compose_pose(p, fi, x, an[k][q][0], an[k][q][1], an[k][q][2], an[k][q][3]); }
+    uint32_t *fr = p->frm[fi][i];
+    double lowest = 0;
+    for (int y = p->fh - 1; y >= 0 && lowest == 0; y--)
+        for (int xx = 0; xx < p->fw; xx++) if ((fr[(size_t)y * p->fw + xx] >> 24) > 110) { lowest = y + 1; break; }
+    p->low[fi][i] = lowest - CV_GROUND * p->s;
+    if (!rb_shape_from_alpha(&p->shp[fi][i], fr, p->fw, p->fh, 110, NULL)) { static uint32_t one = 0xff000000u; rb_shape_from_alpha(&p->shp[fi][i], &one, 1, 1, 110, NULL); }
 }
 
 /* ------------------------------------------------------------------ geometry */
 static void rot2(double phi, double x, double y, double *ox, double *oy);
 static double half_w(Pet *p) { return FS(p)->half_w * p->s; }
 static double ground_y(Pet *p) { return p->plat ? (double)p->plat_wt : (double)p->work_b; }
-static double win_x(Pet *p) { return p->px - CW_GRID_W * 0.5 * p->s; }
-static double win_y(Pet *p) { return p->py - CW_GROUND_Y * p->s + p->hop; }
+static double win_x(Pet *p) { return p->px - CV_W * 0.5 * p->s; }
+static double win_y(Pet *p) { return p->py - CV_GROUND * p->s + p->hop; }
 static double as_x(Pet *p) { return p->fw * 0.5; }               /* feet anchor in sprite pixels */
-static double as_y(Pet *p) { return CW_GROUND_Y * p->s; }
+static double as_y(Pet *p) { return CV_GROUND * p->s; }
 /* how far below the feet anchor this frame's lowest opaque pixel is (pixel-exact standing) */
-static double frame_low(Pet *p, int frame) { return p->low[p->facing > 0][frame]; }
+static double frame_low(Pet *p, int frame) { need_frame(p, p->facing > 0, frame); return p->low[p->facing > 0][frame]; }
 
 /* sprite point (sx,sy) -> world, given the feet anchor and the draw angle theta:
    M(theta) = [[c,s],[-s,c]] about the anchor (the same transform present() uses) */
@@ -748,6 +776,7 @@ static void rb_begin_body(Pet *p, int frame, double ax, double ay, double theta,
 {
     int fi = p->facing > 0;
     RBody *b = &p->rb[0];
+    need_frame(p, fi, frame);
     rb_borrow_shape(b, &p->shp[fi][frame]);
     b->phi = -theta; b->w = w;
     double rx, ry; rot2(b->phi, b->com_sx - as_x(p), b->com_sy - as_y(p), &rx, &ry);
@@ -787,6 +816,7 @@ static int hang_rect(Window w, int *x0, int *yt, int *x1, int *yb)
 /* lowest point (sprite shape of `frame`) when drawn at angle theta about the feet anchor, relative to it */
 static double hull_bottom(Pet *p, int frame, double theta)
 {
+    need_frame(p, p->facing > 0, frame);
     RBody *s = &p->shp[p->facing > 0][frame];
     double c = cos(theta), sn = sin(theta), best = -1e18;
     for (int i = 0; i < s->n; i++) {
@@ -962,7 +992,6 @@ static int world_surfaces(Pet *p, RBSurf *out)
 static int flight_surfaces(Pet *p, RBSurf *out)
 {
     int n = world_surfaces(p, out), id = 0;
-    if (p->warp) { int k = 0; for (int i = 0; i < n; i++) if (out[i].id != -2 && out[i].id != -3) out[k++] = out[i]; n = k; }
     if (p->flight == FLIGHT_TARGET && p->tgt_kind != TGT_PLAT) return n;   /* floor only */
     for (int i = 0; i < g_nplats && id < SF_MAX && n < SF_MAX; i++) {
         Plat *q = &g_plats[i];
@@ -1184,10 +1213,10 @@ static void present(Pet *p)
         /* draw from the physics anchor (includes collision lifts), not the raw
            cursor: identical transform when nothing is clamped, and release
            is perfectly continuous instead of snapping ~40px */
-        piv_sx = p->fw * 0.5; piv_sy = CW_GROUND_Y * p->s;
+        piv_sx = p->fw * 0.5; piv_sy = CV_GROUND * p->s;
         piv_wx = p->px; piv_wy = p->py;
     } else {
-        piv_sx = p->fw * 0.5; piv_sy = CW_GROUND_Y * p->s;
+        piv_sx = p->fw * 0.5; piv_sy = CV_GROUND * p->s;
         piv_wx = p->px; piv_wy = p->py + p->hop;
         if (!rotating) { piv_wx = win_x(p) + piv_sx; piv_wy = win_y(p) + piv_sy; }
     }
@@ -1281,7 +1310,6 @@ static void set_state(Pet *p, int s, int dur)
     if (s != ST_WALK) p->climb_kind = 0;
     if (s != ST_CROUCH && s != ST_FALL && s != ST_LAND) { p->pounce = 0; p->chain = 0; }
     if (s != ST_CROUCH && s != ST_FALL && s != ST_WHANG) p->job = 0;
-    if (s != ST_FALL && s != ST_RAGDOLL) p->warp = 0;
 }
 static int on_ground(Pet *p)
 {
@@ -1502,7 +1530,7 @@ static void choose_next(Pet *p)
 #endif
     if (rnd(0, 99) < 14 && try_pounce(p)) return;                       /* jumps at a friend */
     if (rnd(0, 99) < 7 && try_ceiling(p)) return;                       /* up to the top of the screen */
-    if (rnd(0, 99) < 6) { p->walk_follow = 0; p->walk_to = -1; p->facing = rnd(0, 1) ? -1 : 1; p->run_t = 120; set_state(p, ST_WALK, 110); return; }   /* a sprint */                       /* jumps at a friend */
+    if (rnd(0, 99) < 1) { p->walk_follow = 0; p->walk_to = -1; p->facing = rnd(0, 1) ? -1 : 1; p->run_t = 120; set_state(p, ST_WALK, 110); return; }   /* a sprint */                       /* jumps at a friend */
     if (rnd(0, 99) < 22 && try_act(p)) return;                          /* a trick, mostly on a window */
     if (rnd(0, 99) < 7 && try_jump(p)) { p->chain = rnd(2, 4); return; }   /* window parkour: several hops in a row */
     if (r < 24 && try_jump(p)) return;
@@ -1710,10 +1738,6 @@ static void flight_physics(Pet *p, int locked, RBStats *st)
         }
     }
     b->inv_I = saveI;
-    if (p->warp) {                                      /* out one side, in the other */
-        double cx = p->rb[0].x, w = p->work_r - p->work_l, shift = cx < p->work_l - 10 ? w : cx > p->work_r + 10 ? -w : 0;
-        if (shift) for (int i = 0; i < p->nrb; i++) { p->rb[i].x += shift; rb_update_world(&p->rb[i]); rb_sync_prev(&p->rb[i]); }
-    }
     rb_sync_pet(p);
 }
 /* Turn the whole-body ragdoll into a jointed one: torso, head, two arms, two legs as separate rigid
@@ -2469,7 +2493,6 @@ static void end_drag(Pet *p)
     int hard = was_limp || sp > 380 / g_sens || fabs(b->w) > 2.5 / g_sens;
     if (hard) {
         choose_throw_target(p);                     /* a real throw: pick ONE landing platform now */
-        p->warp = rnd(0, 99) < 45;                  /* ...and maybe the sides of the screen are open */
         for (int i = 0; i < g_nplats; i++) {        /* let go just above a window's bottom edge: stands there */
             Plat *q = &g_plats[i];
             if (!q->bot || p->px < q->x0 || p->px > q->x1 || q->y >= p->work_b - 30 * p->s) continue;
@@ -2521,12 +2544,14 @@ static void release_scripted(Pet *p, int ragdoll)
 static void cg_hand(Pet *p, double *hx, double *hy)
 {
     int xf = (p->frame >= F_COUNT ? p->frame : XF_LEAP) - F_COUNT, fi = p->facing > 0;
+    need_frame(p, fi, F_COUNT + xf);
     sprite_to_world(p, p->xhand[fi][xf][0], p->xhand[fi][xf][1], hx, hy);
 }
 /* where the feet must be so that the raised hand is at (cx,cy) */
 static void cg_feet_for(Pet *p, int cx, int cy, double *fx, double *fy)
 {
     int fi = p->facing > 0;
+    need_frame(p, fi, F_COUNT);
     *fx = cx - (p->xhand[fi][0][0] - as_x(p));
     *fy = cy - (p->xhand[fi][0][1] - as_y(p));
 }
@@ -3396,6 +3421,7 @@ static void pets_collide(void)
             c->mobile = p->st != ST_WHANG && p->st != ST_EDGE;   /* a held pet is solid against standing pets (his pin pulls him back) */
         } else {
             int fr = p->frame; if (fr < 0 || fr >= NF) fr = F_STAND;
+            need_frame(p, p->facing > 0, fr);
             RBody *sh = &p->shp[p->facing > 0][fr];
             if (!sh->n || !sh->cl) continue;
             c->tmp = *sh; c->tmp.phi = -p->angle; c->tmp.c = cos(c->tmp.phi); c->tmp.s = sin(c->tmp.phi);
@@ -3407,6 +3433,7 @@ static void pets_collide(void)
     }
     for (int a = 0; a < np; a++) for (int b = a + 1; b < np; b++) {
         PetCol *A = &pc[a], *B = &pc[b];
+        if (A->p->popping || B->p->popping) continue;         /* just arriving */
         if (A->p->job || B->p->job) continue;                 /* off to hang somewhere: nobody gets in the way */
         if ((A->p->pounce > 1 && A->p->pounce_who == B->p->who) || (B->p->pounce > 1 && B->p->pounce_who == A->p->who)) continue;   /* leapfrog / hug: no collision */
         if (!A->p->rb_on && !B->p->rb_on) continue;           /* two pets on their feet walk through each other */
@@ -3472,8 +3499,19 @@ static void spawn(int who, Pet *near_pet)
     } else {
         int span = (int)(p->work_r - p->work_l - 2 * hw - 40 * p->s);
         p->px = p->work_l + hw + 20 * p->s + (span > 0 ? rnd(0, span) : 0);
+        p->py = p->work_b - 40 * p->s;
+        int c[64], n = 0;                               /* ...or drops in on top of an app */
+        for (int i = 0; i < g_nplats && n < 64; i++) {
+            Plat *q = &g_plats[i];
+            if (!q->bot && q->x1 - q->x0 > 2 * hw + 20 * p->s && q->y > p->work_t + 90 * p->s && q->y < p->work_b - 60 * p->s && q->x0 < p->work_r - hw && q->x1 > p->work_l + hw) c[n++] = i;
+        }
+        if (n && rnd(0, 99) < 45) {
+            Plat *q = &g_plats[c[rand() % n]];
+            p->px = clampd(q->x0 + hw + rnd(0, (int)(q->x1 - q->x0 - 2 * hw)), p->work_l + hw, p->work_r - hw);
+            p->py = q->y - 30 * p->s;
+        }
     }
-    p->vx = 0; p->vy = -13 * sqrt(p->s) * TPS;
+    p->vx = 0; p->vy = near_pet && near_pet->alive ? -13 * sqrt(p->s) * TPS : -3 * sqrt(p->s) * TPS;
     p->flight = FLIGHT_ANY;
     set_state(p, ST_FALL, 0);
 
@@ -3481,6 +3519,15 @@ static void spawn(int who, Pet *near_pet)
     present(p);
 }
 
+static int g_bring;                             /* "bring all friends": one every few ticks, so nothing stalls */
+static void bring_tick(void)
+{
+    static int wait;
+    if (!g_bring || ++wait < 4) return;
+    wait = 0;
+    for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) { spawn(i, NULL); return; }
+    g_bring = 0;
+}
 static void despawn(Pet *p)
 {
     if (!p->alive) return;
@@ -3721,7 +3768,7 @@ static void plat_blood_clear(void);
 static void handle_cmd(Pet *p, int cmd)
 {
     if (cmd == IDM_WINMOVE) { g_winmove = !g_winmove; ini_put(L"General", L"move_windows", g_winmove); return; }
-    if (cmd >= IDM_BRING && cmd < IDM_BRING + WHO_COUNT) { spawn(cmd - IDM_BRING, p); return; }
+    if (cmd >= IDM_BRING && cmd < IDM_BRING + WHO_COUNT) { spawn(cmd - IDM_BRING, NULL); return; }
     if (cmd >= IDM_SET && cmd < IDM_SET + 50) {
         int g = (cmd - IDM_SET) / 10, o = (cmd - IDM_SET) % 10;
         if (g < 5 && o < 5 && SET_OPT[g][o]) { g_set_sel[g] = o; settings_apply(); settings_save(); }
@@ -3940,7 +3987,7 @@ static void core_frame(int legacy, int refreshed)
         phys_frame(p);
         if (p->st == ST_BYE && p->alpha <= 0) { despawn(p); continue; }
     }
-    if (legacy) { static int once; if (!once) { once = 1; g_winmove = ini_get(L"General", L"move_windows", 1); } ev_tick(); wp_tick(); }
+    if (legacy) { static int once; if (!once) { once = 1; g_winmove = ini_get(L"General", L"move_windows", 1); } bring_tick(); ev_tick(); wp_tick(); }
     pets_collide();
     for (int i = 0; i < WHO_COUNT; i++) {
         Pet *p = &g_pets[i];

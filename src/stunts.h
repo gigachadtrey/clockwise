@@ -109,22 +109,63 @@ static int try_swing(Pet *p)
     (void)p; return 0;
 #endif
 }
+/* where the pet's near hand is, measured from its feet, when drawn at angle a in frame fr */
+static void hand_off(Pet *p, int fr, double a, double *dx, double *dy)
+{
+    int fi = p->facing > 0;
+    need_frame(p, fi, fr);
+    double rx = p->xhand[fi][fr - F_COUNT][0] - as_x(p), ry = p->xhand[fi][fr - F_COUNT][1] - as_y(p);
+    *dx = rx * cos(a) + ry * sin(a); *dy = -rx * sin(a) + ry * cos(a);
+}
+/* draw it hanging by that hand from (hx,hy), the body pointing along (ux,uy) away from the hand */
+static void hang_by_hand(Pet *p, int fr, double hx, double hy, double ux, double uy)
+{
+    double a = atan2(ux, uy), ox, oy;
+    hand_off(p, fr, a, &ox, &oy);
+    p->frame = fr; p->angle = a; p->px = hx - ox; p->py = hy - oy - p->hop;
+}
+/* a real giant swing: hands on the pointer, the body a weight on a stiff arm, gravity, and pumping */
 static void swing_tick(Pet *p)
 {
     int cx, cy; pointer_pos(&cx, &cy);
     int t = ++p->pup_t, dir = p->facing;
-    double r = stand_height(p) * 0.85;
-    if (hypot(cx - p->sx[0], cy - p->sy[0]) > 260 * p->s) { pup_drop(p, dir * 150, -100); say(p, L"hey, hold still!", 45); return; }
+    double s = p->s, h = stand_height(p), L = h * 0.55, g = g_world.g > 100 ? g_world.g : 100;
+    if (hypot(cx - p->sx[0], cy - p->sy[0]) > 260 * s) { p->angle = 0; pup_drop(p, p->pup_phase ? p->wvx : dir * 150, p->pup_phase ? p->wvy : -100); say(p, L"hey, hold still!", 45); return; }
+    double avx = (cx - p->sx[0]) * TPS, avy = (cy - p->sy[0]) * TPS, ax0 = p->sx[0], ay0 = p->sy[0];
     p->sx[0] = cx; p->sy[0] = cy;
-    if (!p->pup_phase) {                                /* leaps and catches the pointer */
-        double u = t / 20.0;
-        br_fly(p, cx, cy + r, u, 40 * p->s); p->frame = XF_LEAP;
-        if (u >= 1) { p->pup_phase = 1; p->pup_t = 0; }
+    if (!p->pup_phase) {                                /* leaps and catches hold */
+        double u = t / 20.0, ox, oy;
+        hand_off(p, XF_ANIM(AN_SWING, 0), 0, &ox, &oy);
+        br_fly(p, cx - ox, cy - oy, u, 40 * s); p->frame = XF_ANIM(AN_SWING, 0);
+        if (u >= 1) { p->pup_phase = 1; p->pup_t = 0; p->sx[1] = cx; p->sy[1] = cy + L; p->wvx = dir * 280 * s; p->wvy = 0; p->web_len = 0; }
         return;
     }
-    double u = clampd(t / 42.0, 0, 1), th = (2.5 * M_PI) * u * u * (0.6 + 0.4 * u);    /* a full circle, faster and faster, and a bit more */
-    p->px = cx + dir * r * sin(th); p->py = cy + r * cos(th); p->angle = -dir * th; p->frame = XF_LEAP;
-    if (u >= 1) { say(p, L"WHEEE!", 40); up_to_top(p, dir * 60); }
+    double mx = p->sx[1], my = p->sy[1];                /* the weight */
+    for (int k = 1; k <= 8; k++) {
+        double dt = 1.0 / TPS / 8, hx = ax0 + (cx - ax0) * k / 8.0, hy = ay0 + (cy - ay0) * k / 8.0;
+        p->wvy += g * dt;
+        double v = hypot(p->wvx, p->wvy);
+        if (v > 1 && p->web_len < 1) { p->wvx += p->wvx / v * 0.42 * g * dt; p->wvy += p->wvy / v * 0.42 * g * dt; }    /* kicking its legs */
+        double px0 = mx, py0 = my;
+        mx += p->wvx * dt; my += p->wvy * dt;
+        double rx = mx - hx, ry = my - hy, d = hypot(rx, ry); if (d < 1) { rx = 0; ry = d = 1; }
+        rx /= d; ry /= d; mx = hx + rx * L; my = hy + ry * L;                                   /* the arm doesn't stretch */
+        double out = (p->wvx - avx) * rx + (p->wvy - avy) * ry; p->wvx -= out * rx; p->wvy -= out * ry;
+        if (ry < -0.9) p->web_len = 1;                  /* over the top: that's the full circle */
+        (void)px0; (void)py0;
+    }
+    double sp = hypot(p->wvx, p->wvy), top = 2.9 * sqrt(g * L);
+    if (sp > top) { p->wvx *= top / sp; p->wvy *= top / sp; }
+    p->sx[1] = mx; p->sy[1] = my;
+    double ux = (mx - cx) / L, uy = (my - cy) / L;
+    hang_by_hand(p, XF_ANIM(AN_SWING, p->wvx * dir > 0), cx, cy, ux, uy);
+    if (p->web_len >= 1 && uy > -0.2 && uy < 0.6 && p->wvy < 0) {           /* on the way up again: let fly */
+        double vx = p->wvx * 0.25, vy = p->wvy;
+        say(p, L"WHEEE!", 40); up_to_top(p, vx);
+        if (vy < p->vy) p->vy = vy;
+        return;
+    }
+    if (t > 7 * TPS) { p->angle = 0; pup_drop(p, p->wvx, p->wvy); }
 }
 static int try_wallbounce(Pet *p)
 {
@@ -170,67 +211,152 @@ static int start_warp(Pet *p)
     return 1;
 }
 
-/* ---- web swinging */
-static int spider_windows(Plat **out, int cap)          /* one visible top edge for each different app window */
+/* ---- web swinging: the pet's hand is a weight on the end of a real rope (gravity, a fixed length, no pushing) */
+#define WEB_REACH 340.0                                 /* the longest web, at size 1 */
+static int spider_windows(Plat **out, int cap)          /* visible top edges of apps that don't fill the screen */
 {
     int n = 0;
     for (int i = 0; i < g_nplats && n < cap; i++) {
-        Plat *q = &g_plats[i];
-        if (q->bot || q->y < work_t + 40 || q->y > work_b - 160) continue;
-        int dup = 0; for (int k = 0; k < n; k++) if (out[k]->win == q->win) dup = 1;
-        if (!dup) out[n++] = q;
+        Plat *q = &g_plats[i]; int x0, yt, x1, yb;
+        if (q->bot || q->y < work_t + 60 || q->y > work_b - 160 || !win_rect(q->win, &x0, &yt, &x1, &yb)) continue;
+        if (x1 - x0 > (work_r - work_l) * 0.94 && yb - yt > (work_b - work_t) * 0.9) continue;        /* maximized */
+        out[n++] = q;
     }
     return n;
 }
-static int start_spider(Pet *p)
+/* a place on window q's top the web can get to from hand (hx,hy), a bit ahead of it */
+static int web_spot(Pet *p, Plat *q, double hx, double hy, int dir, double *ax, double *ay)
 {
-    Plat *w[16]; int n = spider_windows(w, 16);
-    if (n < 3 || !sc_free(p) || g_gscale <= 0) return 0;
-    for (int i = 1; i < n; i++) for (int j = i; j > 0 && w[j]->x0 + w[j]->x1 < w[j - 1]->x0 + w[j - 1]->x1; j--) { Plat *t = w[j]; w[j] = w[j - 1]; w[j - 1] = t; }
-    int dir = p->px < (p->work_l + p->work_r) / 2 ? 1 : -1;
-    Plat *a = dir > 0 ? w[0] : w[n - 1], *b = dir > 0 ? w[n - 1] : w[0];
-    pup_begin(p, PUP_SPIDER);
-    p->facing = dir;
-    p->sx[0] = (a->x0 + a->x1) / 2.0; p->sy[0] = a->y; p->sx[1] = (b->x0 + b->x1) / 2.0; p->sy[1] = b->y;
-    say(p, rnd(0, 1) ? L"thwip!" : L"spider time", 40);
+    double x = clampd(hx + dir * 170 * p->s, q->x0 + 8, q->x1 - 8), y = q->y, d = hypot(x - hx, y - hy);
+    if (hy - y < 50 * p->s || d > WEB_REACH * p->s) return 0;
+    *ax = x; *ay = y;
     return 1;
 }
-static void web_line(Pet *p, double ex, double ey)      /* from his hand to (ex,ey) */
+static int web_find(Pet *p, double hx, double hy, int dir, Window not_win, double *ax, double *ay, Window *win)
 {
-    double hx = p->px, hy = p->py - stand_height(p) * 0.8;
-    for (int k = 0; k < ROPE_N; k++) { double u = k / (double)(ROPE_N - 1); p->rope_x[k] = hx + (ex - hx) * u; p->rope_y[k] = hy + (ey - hy) * u; }
+    Plat *w[32]; int n = spider_windows(w, 32); double best = -1e18; int ok = 0;
+    for (int i = 0; i < n; i++) {
+        double x, y;
+        if (w[i]->win == not_win || !web_spot(p, w[i], hx, hy, dir, &x, &y)) continue;
+        double score = (x - hx) * dir - (y - (hy - 220 * p->s) > 0 ? y - (hy - 220 * p->s) : 0);
+        if (score > best) { best = score; *ax = x; *ay = y; *win = w[i]->win; ok = 1; }
+    }
+    return ok;
+}
+static int start_spider(Pet *p)
+{
+    if (!sc_free(p) || p->st == ST_SIT || g_gscale <= 0) return 0;
+    Plat *w[32]; int n = spider_windows(w, 32), apps = 0;
+    for (int i = 0; i < n; i++) { int dup = 0; for (int k = 0; k < i; k++) dup |= w[k]->win == w[i]->win; apps += !dup; }
+    if (apps < 2) return 0;
+    double h = stand_height(p), ax, ay; Window win;
+    for (int t = 0; t < 2; t++) {
+        int dir = (p->px < (p->work_l + p->work_r) / 2) == !t ? 1 : -1;
+        if (!web_find(p, p->px, p->py - h * 0.8, dir, 0, &ax, &ay, &win)) continue;
+        pup_begin(p, PUP_SPIDER);
+        p->facing = dir; p->sx[0] = ax; p->sy[0] = ay; p->web_win = win;
+        say(p, L"thwip!", 30);
+        return 1;
+    }
+    return 0;
+}
+static void web_line(Pet *p, double reach)              /* from his hand towards the anchor; it sags when slack */
+{
+    double hx, hy;
+    hand_off(p, XF_ANIM(AN_SWING, 0), p->angle, &hx, &hy); hx += p->px; hy += p->py;
+    double d = hypot(p->sx[0] - hx, p->sy[0] - hy), slack = p->web_len > d ? p->web_len - d : 0;
+    for (int k = 0; k < ROPE_N; k++) {
+        double u = k / (double)(ROPE_N - 1) * reach;
+        p->rope_x[k] = hx + (p->sx[0] - hx) * u;
+        p->rope_y[k] = hy + (p->sy[0] - hy) * u + 4 * u * (1 - u) * slack * 0.5;
+    }
     p->web = 1;
 }
+static void web_attach(Pet *p, double hx, double hy)
+{
+    p->web_len = hypot(p->sx[0] - hx, p->sy[0] - hy);
+    p->pup_t = 0;
+}
+static void web_let_go(Pet *p)
+{
+    p->web = 0; p->pup_t = 0;
+}
+/* phases: 0 first web going out, 1 swinging, 2 flying, 3 second web going out, 4 swinging, 5 flying (backflip) */
 static void spider_tick(Pet *p)
 {
-    int t = ++p->pup_t, k = p->pup_phase / 2, dir = p->facing;
-    double h = stand_height(p), floor = p->work_b - frame_low(p, F_STAND);
-    if (p->pup_phase == 0 || p->pup_phase == 2) {       /* throws the web */
-        double u = clampd(t / 9.0, 0, 1), hx = p->px, hy = p->py - h * 0.8;
-        p->frame = XF_ANIM(AN_POINT, 0); p->angle = 0;
-        web_line(p, hx + (p->sx[k] - hx) * u, hy + (p->sy[k] - hy) * u);
-        if (t >= 11) { p->pup_phase++; p->pup_t = 0; p->from_x = p->px - p->sx[k]; p->from_y = p->py - h * 0.8 - p->sy[k]; }
-    } else if (p->pup_phase == 1 || p->pup_phase == 3) {   /* swings under the anchor to its other side */
-        double u = clampd(t / 30.0, 0, 1), e = u * u * (3 - 2 * u);
-        double r0 = hypot(p->from_x, p->from_y), th0 = atan2(p->from_x, p->from_y);
-        double th1 = dir * 1.15, r1 = r0 * 0.7, th = th0 + (th1 - th0) * e, r = r0 + (r1 - r0) * e;
-        p->px = p->sx[k] + r * sin(th);
-        p->py = p->sy[k] + r * cos(th) + h * 0.8;
-        if (p->py > floor) p->py = floor;
-        p->frame = XF_LEAP;
-        web_line(p, p->sx[k], p->sy[k]);
-        if (u >= 1) { p->web = 0; p->pup_phase++; p->pup_t = 0; p->from_x = p->px; p->from_y = p->py; }
-    } else if (p->pup_phase == 4) {                     /* lets go, backflips out of the side of the screen */
-        double edge = dir > 0 ? p->work_r + h * 0.6 : p->work_l - h * 0.6, u = t / 34.0;
-        br_fly(p, edge, clampd(p->from_y - 60 * p->s, p->work_t + h, floor), u, 150 * p->s);
-        double th = -dir * 4 * M_PI * clampd(u, 0, 1), r = h * 0.4;
-        p->angle = th; p->px -= sin(th) * r; p->py += cos(th) * r - r; p->frame = F_SIT;
-        if (t == 4) say(p, L"backflip!!", 30);
-        if (u >= 1) { p->px = dir > 0 ? p->work_l - h * 0.3 : p->work_r + h * 0.3; p->angle = 0; p->pup_phase = 5; p->pup_t = 0; }
-    } else {                                            /* ...and comes out of the other one */
-        p->frame = XF_LEAP;
-        if (t >= 2) { p->px = dir > 0 ? p->work_l + half_w(p) + 4 : p->work_r - half_w(p) - 4; pup_drop(p, dir * 520, -260); }
+    int t = ++p->pup_t, dir = p->facing, ph = p->pup_phase;
+    double h = stand_height(p), s = p->s, g = g_world.g > 100 ? g_world.g : 100, dt = 1.0 / TPS;
+    double a = p->angle, hx, hy;
+    hand_off(p, XF_ANIM(AN_SWING, 0), a, &hx, &hy); hx += p->px; hy += p->py;
+    if (ph == 0) {                                      /* aims and fires from where it stands */
+        p->frame = XF_ANIM(AN_POINT, 0); p->web_len = 0;
+        web_line(p, clampd(t / 8.0, 0, 1));
+        if (t >= 8) {
+            p->pup_phase = 1;
+            web_attach(p, hx, hy);
+            p->wvx = dir * 260 * s; p->wvy = -320 * s;  /* a hop to get going */
+        }
+        return;
     }
+    int swinging = ph == 1 || ph == 4;
+    double mx = hx, my = hy;                            /* the weight */
+    for (int k = 0; k < 4; k++) {
+        double st = dt / 4;
+        p->wvy += g * st;
+        if (swinging) {                                 /* pumps a little, along the way it is already going */
+            double v = hypot(p->wvx, p->wvy);
+            if (v > 1) { p->wvx += p->wvx / v * 420 * s * st; p->wvy += p->wvy / v * 420 * s * st; }
+        }
+        mx += p->wvx * st; my += p->wvy * st;
+        if (swinging) {
+            double rx = mx - p->sx[0], ry = my - p->sy[0], d = hypot(rx, ry);
+            if (d > p->web_len && d > 1) {              /* rope taut: back onto the circle, lose the outward speed */
+                rx /= d; ry /= d;
+                mx = p->sx[0] + rx * p->web_len; my = p->sy[0] + ry * p->web_len;
+                double out = p->wvx * rx + p->wvy * ry;
+                if (out > 0) { p->wvx -= out * rx; p->wvy -= out * ry; }
+            }
+        }
+    }
+    double sp = hypot(p->wvx, p->wvy), top = 1900 * s;
+    if (sp > top) { p->wvx *= top / sp; p->wvy *= top / sp; }
+    if (swinging) {                                     /* body hangs along the rope; reels in so its feet clear the floor */
+        double ux = p->sx[0] - mx, uy = p->sy[0] - my, d = hypot(ux, uy);
+        if (d > 1) a = atan2(-ux, -uy);
+        double room = p->work_b - p->sy[0] - h * 1.3;
+        if (room > 60 * s && p->web_len > room) p->web_len -= 12 * s;
+    } else if (ph == 5) a += dir * 2 * M_PI / (0.8 * TPS);      /* backflip */
+    else a += wrap_pi(0 - a) * 0.15;
+    p->angle = a;
+    if (ph == 5) { p->px = mx + sin(a) * h * 0.5; p->py = my + cos(a) * h * 0.5; p->frame = F_SIT; }    /* spins about its middle */
+    else { double ox, oy; int fr = XF_ANIM(AN_SWING, p->wvx * dir > 0); hand_off(p, fr, a, &ox, &oy); p->frame = fr; p->px = mx - ox; p->py = my - oy; }
+
+    if (p->px > p->work_r + half_w(p)) p->px -= p->work_r - p->work_l;           /* out one side, in the other */
+    else if (p->px < p->work_l - half_w(p)) p->px += p->work_r - p->work_l;
+    if (my < p->work_t + 10) { p->py += p->work_t + 10 - my; if (p->wvy < 0) p->wvy = 0; }
+    if (p->py >= p->work_b - frame_low(p, F_STAND) && p->wvy > 0 && !(swinging && t < 20)) {      /* touched down: that's the end of it */
+        double vx = p->wvx, vy = p->wvy; p->angle = 0; p->web = 0; pup_drop(p, vx * 0.6, -vy * 0.2); return;
+    }
+
+    if (swinging) {
+        web_line(p, 1);
+        double side = (mx - p->sx[0]) * dir;
+        int rising = p->wvy < 0 && p->wvx * dir > 0;
+        double nx, ny; Window nw;
+        int next = ph == 1 && rising && side > p->web_len * 0.45 && web_find(p, mx, my, dir, p->web_win, &nx, &ny, &nw);
+        if (next || (rising && side > p->web_len * 0.72) || t > 3 * TPS) {
+            web_let_go(p);
+            p->pup_phase = ph == 1 ? 2 : 5;
+            if (ph == 4) say(p, L"backflip!!", 30);
+        }
+    } else if (ph == 2) {                               /* in the air, looking for the next app */
+        double nx, ny; Window nw;
+        if (t > 4 && web_find(p, mx, my, dir, p->web_win, &nx, &ny, &nw)) { p->sx[0] = nx; p->sy[0] = ny; p->web_win = nw; p->pup_phase = 3; p->pup_t = 0; }
+        else if (t > 2 * TPS) { p->angle = 0; pup_drop(p, p->wvx, p->wvy); }
+    } else if (ph == 3) {
+        p->web_len = 0; web_line(p, clampd(t / 5.0, 0, 1));
+        if (t >= 5) { p->pup_phase = 4; web_attach(p, mx, my); say(p, L"thwip!", 25); }
+    } else if (t > 1.2 * TPS) { p->angle = 0; p->web = 0; pup_drop(p, p->wvx, p->wvy); }
 }
 static void stunt_tick(void)
 {
@@ -244,7 +370,7 @@ static void stunt_tick(void)
         else if (p->pup == PUP_BOUNCE) bounce_tick(p);
         else if (p->pup == PUP_WARP) {
             int dir = p->facing; double out = half_w(p) * 2.2, spd = ev_speed(p);
-            p->px += dir * spd; p->frame = XF_SPRINT0 + (++p->pup_t / 2) % 8; p->py = p->from_y;
+            p->px += dir * spd * 0.45; p->frame = F_WALK0 + (++p->pup_t / 4) % 6; p->py = p->from_y;      /* strolls through */
             if (!p->pup_phase && (dir > 0 ? p->px > p->work_r + out : p->px < p->work_l - out)) { p->px = dir > 0 ? p->work_l - out : p->work_r + out; p->pup_phase = 1; }
             else if (p->pup_phase && (dir > 0 ? p->px > p->work_l + 90 * p->s : p->px < p->work_r - 90 * p->s)) {
                 p->pup = PUP_NONE; p->py = p->work_b - frame_low(p, F_STAND); set_state(p, ST_STAND, rnd(40, 90));

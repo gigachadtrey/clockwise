@@ -718,7 +718,7 @@ static void show_menu(Pet *p)
     DestroyMenu(m);
     if (!cmd) return;
     if (cmd == IDM_CUSTOM_LOAD) { if (p) choose_custom_image(p); return; }
-    if (cmd == IDM_BRING_ALL) { for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) spawn(i, p); return; }
+    if (cmd == IDM_BRING_ALL) { g_bring = 1; return; }
     handle_cmd(p, cmd);
 }
 

@@ -626,7 +626,7 @@ static int g_menu_cmd;
 #define IDM_BRING_ALL 700          /* Mac menu only; the ids in core.h stop below this */
 static void bring_all(Pet *near_pet)
 {
-    for (int i = 0; i < WHO_COUNT; i++) if (!g_pets[i].alive) spawn(i, near_pet);
+    (void)near_pet; g_bring = 1;
 }
 @interface CWMenuTarget : NSObject
 - (void)pick:(NSMenuItem *)it;
