@@ -1,4 +1,12 @@
-# Clockwise & family desktop pets: source
+# Clockwise & family (mod)
+
+**Clockwise is by Cici. This is a mod of it.**
+
+Desktop pets for Windows, macOS, Linux and the web. Grab the latest downloads from [Releases](https://github.com/gigachadtrey/clockwise/releases/latest).
+
+---
+
+## Source notes (from the original Windows version)
 
 Windows desktop pets (shimeji-style) in plain C, with the characters drawn as vector art in Python.
 Nine characters: Clockwise (with his teen head), Counterclockwise, Mina, Yottsu, Brandon, Gabrielle, Cici, Elia, No Name.
