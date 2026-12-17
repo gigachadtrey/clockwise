@@ -22,7 +22,7 @@ Nine characters: Clockwise (with his teen head), Counterclockwise, Mina, Yottsu,
 | `src/gore.h` | Blood: droplets, stains on the taskbar and window tops, pools, wounds, the weapons table |
 | `src/wear.h`, `src/sprites.h` | Where accessories sit on the head/face/neck; rotated sprite drawing |
 | `src/pixels.h`, `src/puff.*` | Image helpers (RLE, resizing, bubble shape) and Mark Adler's inflate |
-| `src/frames.h`, `src/frames_data.c`, `src/frames_z.c` | **Generated** by `art/export.py`: every frame, the six ragdoll layers per pose, joints, accessories. `frames_z.c` is the big compressed art, built into the test (and future Linux) builds |
+| `src/frames.h`, `src/frames_data.c` | **Generated** by `art/export.py`: every frame, the six ragdoll layers per pose, joints, accessories. The pixels live in `res/Clockwise.dat` and `res/art/*.bin`; `src/art_blobs.c` builds them in (Windows uses resources). After running a `tools/*_render.m`, run `python3 tools/pack.py` |
 | `res/Clockwise.dat` | **Generated** by `art/export.py` too: the same compressed art, which `res/app.rc` embeds into the exe as resource 100 (an old `Clockwise.dat` next to the exe is still accepted as a fallback) |
 | `art/render.py`, `art/poses.py` | The vector rig and the pose library |
 | `art/newchars.py` | Brandon, Gabrielle, Cici, Elia, No Name: clothes, bodies, heads |
@@ -47,13 +47,13 @@ Note on a single exe: an earlier single-file build was flagged by Windows Defend
 cd art
 pip install cairocffi pillow numpy
 python preview.py out.png brandon,cici stand,walk1,sit      # look at a few frames
-python export.py                                            # regenerate frames.h, frames_data.c, frames_z.c (copy into src/) and Clockwise.dat (copy into res/)
+python export.py                                            # regenerate frames.h, frames_data.c (copy into src/) and Clockwise.dat (copy into res/)
 ```
 
 ## Test without Windows
 
 ```
-cc -O2 -Isrc tests/test_core.c src/frames_data.c src/frames_z.c src/puff.c -lm -o /tmp/tc
+cc -O2 -Isrc tests/test_core.c src/frames_data.c src/art_blobs.c src/puff.c -lm -o /tmp/tc
 /tmp/tc out.mp4 all      # throw, window jump, gun mode, death + revive   (also: hang, new)
 ```
 Speech is printed as it happens; the video shows the fake desktop.

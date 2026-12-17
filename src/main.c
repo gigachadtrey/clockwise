@@ -44,6 +44,14 @@ static int adopt_art(const unsigned char *d, size_t n, int copy)
     else cw_z = d + 16;
     return 1;
 }
+const unsigned char *cw_blob(int i, unsigned long *len)      /* the other characters' pixels: resources 101.. (app.rc) */
+{
+    HRSRC r = FindResourceW(NULL, MAKEINTRESOURCEW(101 + i), MAKEINTRESOURCEW(10));
+    HGLOBAL g = r ? LoadResource(NULL, r) : NULL;
+    if (!g) return NULL;
+    *len = SizeofResource(NULL, r);
+    return (const unsigned char *)LockResource(g);
+}
 static int load_art(void)
 {
     /* 1: the art is built into the exe as resource 100 (RCDATA) - the normal case */

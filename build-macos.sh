@@ -20,7 +20,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # shellcheck disable=SC2086
 clang $ARCHFLAGS -O2 -std=gnu11 -fobjc-arc -Isrc \
-    src/main_macos.m src/frames_data.c src/frames_z.c src/puff.c \
+    src/main_macos.m src/frames_data.c src/art_blobs.c src/puff.c \
     -framework Cocoa -framework QuartzCore \
     -o "$APP/Contents/MacOS/Clockwise"
 

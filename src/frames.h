@@ -95,7 +95,7 @@ typedef struct { const wchar_t *name; unsigned char kind, slot; unsigned short w
 extern const AccSprite cw_acc[ACC_COUNT];
 extern const unsigned int cw_accw[];
 extern const FrameSet cw_sets[SET_COUNT];
-/* the compressed frames: frames_z.c (built into the Linux/test builds); the Windows exe reads them from Clockwise.dat */
+/* the compressed frames, from res/Clockwise.dat (src/art_blobs.c; a resource on Windows) */
 extern const unsigned char *cw_z;
 #define CW_Z_LEN 11143791u
 #define CW_Z_CRC 0xfeaf44cau

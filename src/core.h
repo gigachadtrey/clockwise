@@ -305,6 +305,7 @@ static Pet *evil_wearer(void) { for (int i = 0; i < WHO_COUNT; i++) if (g_pets[i
 /* somebody touched / picked up / told this friend something: whoever wears the head zaps them */
 static void evil_touch(Pet *p) { if (p->alive && !p->evil && !p->popping && p->st != ST_BYE && evil_wearer()) g_zapq |= 1u << p->who; }
 static uint32_t *g_words[SET_COUNT];
+const unsigned char *cw_blob(int i, unsigned long *len);   /* a character's compressed pixels: art_blobs.c, or main.c's resources */
 static unsigned g_frame;
 static int g_gun, g_weapon, g_gun_sound = 1;
 
@@ -524,14 +525,15 @@ static const uint32_t *dressed(Pet *p, int fi, int fr)
 static const uint32_t *set_words(int set)
 {
     if (!g_words[set]) {
-        if (set == SET_TREY) return TREY_W;
-        if (set == SET_CIRCUIT) return CIRCUIT_W;
-        if (set == SET_PIERRE) return PIERRE_W;
-        if (set == SET_ROCK) return ROCK_W;
-        if (set == SET_KAI) return KAI_W;
-        if (set == SET_PLAYERZ) return PLAYERZ_W;
-        if (set == SET_DEW) return DEW_W;
-        if (set == SET_MAXI) return MAXI_W;
+        static const int own[] = { SET_TREY, SET_CIRCUIT, SET_PIERRE, SET_ROCK, SET_KAI, SET_PLAYERZ, SET_DEW, SET_MAXI };   /* res/art/*.bin */
+        static const unsigned long count[] = { TREY_WORDS, CIRCUIT_WORDS, PIERRE_WORDS, ROCK_WORDS, KAI_WORDS, PLAYERZ_WORDS, DEW_WORDS, MAXI_WORDS };
+        for (int i = 0; i < 8; i++) if (set == own[i]) {
+            unsigned long dlen = count[i] * 4, slen = 0;
+            const unsigned char *z = cw_blob(i, &slen);
+            uint32_t *w = (uint32_t *)malloc(dlen);
+            if (!z || puff((unsigned char *)w, &dlen, z, &slen) != 0) { free(w); return NULL; }
+            return g_words[set] = w;
+        }
         const FrameSet *fs = &cw_sets[set];
         unsigned long dlen = (unsigned long)fs->words * 4, slen = fs->zlen;
         uint32_t *w = (uint32_t *)malloc(dlen);

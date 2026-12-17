@@ -1,6 +1,14 @@
 #include <windows.h>
 1 ICON "clockwise.ico"
 100 RCDATA "Clockwise.dat"
+101 RCDATA "art/trey.bin"
+102 RCDATA "art/circuit.bin"
+103 RCDATA "art/pierre.bin"
+104 RCDATA "art/rock.bin"
+105 RCDATA "art/kai.bin"
+106 RCDATA "art/playerz.bin"
+107 RCDATA "art/dew.bin"
+108 RCDATA "art/maxi.bin"
 1 24 "app.manifest"
 1 VERSIONINFO
 FILEVERSION 1,0,0,0
