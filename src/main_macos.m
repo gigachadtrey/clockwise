@@ -409,6 +409,8 @@ static void plat_win_nudge(Window w, int dx, int dy, int dw, int dh)
 static void refresh_plats(void)
 {
     plats_begin();
+    static int checked;              /* ask for Accessibility at start, not at the first shove */
+    if (!checked) { checked = 1; if (ini_get(L"General", L"move_windows", 1) && !AXIsProcessTrusted()) AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{ (__bridge id)kAXTrustedCheckOptionPrompt : @YES }); }
     NSArray *list = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     int me = getpid();
     for (NSDictionary *d in list) {                                  /* front to back */
