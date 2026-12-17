@@ -153,7 +153,7 @@ static void hop_tick(Pet *p)
 
 /* ---- Yottsu: grab somebody, whirl them round overhead until you both take off */
 #define UQ_ROTOR 20
-static struct { int on, who, v, t, near, wait; double th, om, x, y; } g_heli;
+static struct { int on, who, v, t, close_by, wait; double th, om, x, y; } g_heli;
 static int start_heli(Pet *p)
 {
     if (g_heli.on || !sc_free(p) || p->uq || p->st == ST_SIT) return 0;
@@ -184,7 +184,7 @@ static void heli_tick(void)
             if (++g_heli.wait > 12 * TPS) { g_heli.on = 0; p->pup = o->pup = PUP_NONE; set_state(p, ST_STAND, 60); set_state(o, ST_STAND, 60); }
             return;
         }
-        g_heli.near = 1; g_heli.x = p->px; jump_from_here(o); o->facing = p->px < o->px ? -1 : 1;
+        g_heli.close_by = 1; g_heli.x = p->px; jump_from_here(o); o->facing = p->px < o->px ? -1 : 1;
     }
     int t = ++g_heli.t, spin = t > TPS * 3 / 4;
     double s = p->s, ox, oy, ax, ay;
