@@ -909,7 +909,11 @@ static void wave_all(void)
 
 static void status_init(CWApp *app)
 {
+    /* on a full menu bar macOS hides the newest (leftmost) items: start near the right instead (Cmd-drag moves it) */
+    NSString *pos = @"NSStatusItem Preferred Position clockwise";
+    if (![NSUserDefaults.standardUserDefaults objectForKey:pos]) [NSUserDefaults.standardUserDefaults setDouble:250 forKey:pos];
     app.status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    app.status.autosaveName = @"clockwise";
     NSImage *im = [[NSImage alloc] initWithData:[NSData dataWithBytes:clockwise_icon_png length:clockwise_icon_png_len]];
     if (im) { im.size = NSMakeSize(18, 18); app.status.button.image = im; }
     else app.status.button.title = @"C";
