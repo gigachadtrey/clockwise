@@ -342,6 +342,7 @@ static double wrap_pi(double a) { while (a > M_PI) a -= 2 * M_PI; while (a < -M_
 static int  win_rect(Window w, int *x0, int *yt, int *x1, int *yb);    /* visible frame of a window; 0 = gone/hidden */
 static int hang_rect(Window w, int *x0, int *yt, int *x1, int *yb);    /* the same, plus CEIL_WIN */
 static void pointer_pos(int *x, int *y);
+enum { PUP_NONE, PUP_STACK, PUP_WARP, PUP_SPIDER, PUP_SWING, PUP_BOUNCE };   /* what a puppet (ST_BRIDGE) is doing: stunts.h */
 #ifdef CW_CURSOR_GRAB
 static void cursor_warp(int x, int y);                                  /* move the real mouse pointer */
 static int  mouse_buttons(void);                                        /* nonzero while a mouse button is held */
@@ -349,6 +350,7 @@ static int g_cg_force;                                                  /* test:
 static int g_cgrab = 1;                                                 /* pets may jump on the cursor */
 static unsigned g_cg_next;                                              /* behaviour tick before which no one tries again */
 static int try_cgrab(Pet *p);
+static int cursor_taken(void);
 static void cg_frame(Pet *p);
 static void cg_swing(Pet *p);
 #endif
@@ -2587,8 +2589,15 @@ static int cg_shake(Pet *p, int cx, int cy)
     return p->cg_rev >= 5;
 }
 
+/* the pointer takes one at a time: is anybody already on it, or on the way? */
+static int cursor_taken(void)
+{
+    for (int i = 0; i < WHO_COUNT; i++) { Pet *o = &g_pets[i]; if (o->alive && (o->cg || (o->st == ST_BRIDGE && o->pup == PUP_SWING))) return 1; }
+    return 0;
+}
 static int try_cgrab(Pet *p)
 {
+    if (cursor_taken()) return 0;
     if (!g_cgrab || g_gun || g_tick < g_cg_next) return 0;
     if (!p->alive || p->dead || p->rb_on || !on_ground(p) || p->partner || (p->b_life > 0 && !g_cg_force)) return 0;
     if (mouse_buttons()) return 0;

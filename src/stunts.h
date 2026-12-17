@@ -1,6 +1,5 @@
 /* Stunts: piling up on each other's heads, warping through the sides of the screen, and swinging between apps on a
  * web. The pets doing them are puppets (ST_BRIDGE). Included by winplay.h; stunt_tick runs once per behaviour tick. */
-enum { PUP_NONE, PUP_STACK, PUP_WARP, PUP_SPIDER, PUP_SWING, PUP_BOUNCE };
 #define STACK_MAX 4                                     /* a fifth one on top and the whole tower comes down */
 static struct { int n, m[STACK_MAX + 1], t, landed; unsigned next; } g_st;
 
@@ -96,12 +95,13 @@ static void up_to_top(Pet *p, double vx)                /* second half of the tr
 static int try_swing(Pet *p)
 {
 #ifdef CW_CURSOR_GRAB
-    if (!g_cgrab || g_gun || !sc_free(p) || mouse_buttons()) return 0;
+    if (!g_cgrab || g_gun || g_tick < g_cg_next || cursor_taken() || !sc_free(p) || mouse_buttons()) return 0;     /* same pause as the other grab */
     int cx, cy; pointer_pos(&cx, &cy);
     double h = stand_height(p), feet = cy + h * 0.85;
     if (cx < p->work_l + 60 || cx > p->work_r - 60 || cy < p->work_t + h || cy > (p->work_t + p->work_b) / 2) return 0;    /* top half only */
     if (p->py - feet > max_rise(p) * 1.15 || fabs(cx - p->px) > 700 * p->s) return 0;
     pup_begin(p, PUP_SWING);
+    g_cg_next = g_tick + (unsigned)(rnd(20, 45) * TPS);
     p->facing = cx < p->px ? -1 : 1; p->sx[0] = cx; p->sy[0] = cy;
     say(p, L"gimme a swing!", 35);
     return 1;
