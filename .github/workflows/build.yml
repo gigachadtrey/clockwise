@@ -36,6 +36,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libx11-dev libxext-dev libxrender-dev libxft-dev libfontconfig1-dev libfreetype6-dev xvfb
+      - name: Check the art is built in
+        run: cc -O2 -Isrc tests/art_check.c src/art_blobs.c src/puff.c -o art_check && ./art_check
       - name: Build
         run: sh linux/build-linux.sh
       - name: Smoke test (runs for a few seconds on a virtual screen)
@@ -65,6 +67,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check the art is built in
+        run: clang -O2 -Isrc tests/art_check.c src/art_blobs.c src/puff.c -o art_check && ./art_check
       - name: Build Clockwise.app
         run: sh build-macos.sh
       - name: Zip the app (keeps it intact)
@@ -89,6 +93,7 @@ jobs:
       - name: Build clockwise.js + clockwise.wasm
         run: |
           source ../emsdk/emsdk_env.sh
+          emcc -O2 -Isrc tests/art_check.c src/art_blobs.c src/puff.c -sALLOW_MEMORY_GROWTH -o art_check.js && node art_check.js
           sh web/build-web.sh
           cp CREDITS.txt web-out/ && (cd web-out && zip -qr ../Clockwise-web-wasm.zip .)
       - uses: actions/upload-artifact@v4
