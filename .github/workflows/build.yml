@@ -93,6 +93,7 @@ jobs:
       - name: Build clockwise.js + clockwise.wasm
         run: |
           source ../emsdk/emsdk_env.sh
+          python3 tests/web_exports.py
           emcc -O2 -Isrc tests/art_check.c src/art_blobs.c src/puff.c -sALLOW_MEMORY_GROWTH -o art_check.js && node art_check.js
           sh web/build-web.sh
           cp CREDITS.txt web-out/ && (cd web-out && zip -qr ../Clockwise-web-wasm.zip .)

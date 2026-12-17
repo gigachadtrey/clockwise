@@ -310,5 +310,5 @@ Module.cw = (function () {
   }
   return { start: start, quit: quit, present: present, move: move, petGone: petGone, bubble: bubble, bubbleAt: bubbleAt, bubbleHide: bubbleHide,
            scan: scan, blood: blood, bloodClear: bloodClear, store: store, load: load, soundLoad: soundLoad, soundPlay: soundPlay,
-           menu: menu, pickImage: pickImage, cursor: cursor, rope: rope };
+           menu: menu, pickImage: pickImage, cursor: cursor, rope: rope, nudge: nudge };
 })();
