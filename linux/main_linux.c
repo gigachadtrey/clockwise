@@ -891,13 +891,13 @@ static Menu *build_menu(Pet *p)
         int anyone = 0;
         for (int i = 0; i < WHO_COUNT; i++) {
             if (i == p->who || !g_pets[i].alive) continue;
-            if (anyone) SEP(hm);
-            swprintf(buf, 128, L"Chat with %ls", CHARS[i].name); ITEM(hm, buf, IDM_ACT + i * 4 + 0, 0);
-            swprintf(buf, 128, L"Hug %ls", CHARS[i].name); ITEM(hm, buf, IDM_ACT + i * 4 + 1, 0);
-            swprintf(buf, 128, L"Play tag with %ls", CHARS[i].name); ITEM(hm, buf, IDM_ACT + i * 4 + 2, 0);
+            ITEM(hm, CHARS[i].name, IDM_WITH + i, 0);
             anyone = 1;
         }
         if (!anyone) LABEL(hm, L"Nobody else is here (Bring a friend)");
+        SEP(hm);
+        ITEM(hm, L"With 2 people", IDM_WITH_N + 2, 0); ITEM(hm, L"With 3 people", IDM_WITH_N + 3, 0);
+        ITEM(hm, L"With 4 people", IDM_WITH_N + 4, 0); ITEM(hm, L"With a lot of people", IDM_WITH_N, 0);
         SUB(m, L"Hang out with", hm);
         SUB(m, L"Accessories", accessories_menu(p));
     }
@@ -915,6 +915,7 @@ static Menu *build_menu(Pet *p)
     SUB(m, L"Size", sz);
     SEP(m);
     if (p) { swprintf(buf, 128, L"Bye %ls", CHARS[p->who].name); ITEM(m, buf, IDM_BYE_ONE, 0); }
+    if (p) ITEM(m, L"Make default", IDM_MAKE_DEFAULT, default_who() == p->who);
     if (p) ITEM(m, L"Bye friends (everyone but this one)", IDM_BYE_OTHERS, 0);
     ITEM(m, L"Bye everyone (exit)", IDM_BYE_ALL, 0);
     return m;
@@ -1195,7 +1196,7 @@ int main(int argc, char **argv)
     if (ini_get(L"General", L"size", -1) < 0) g_size = SIZE_BIG;       /* Big until another size is picked */
     if (size_arg > 0) g_size = size_arg;
     refresh_plats();
-    spawn(WHO_CLOCKWISE, NULL);
+    spawn(default_who(), NULL);
     g_next = now_s();
     int fd = ConnectionNumber(dpy);
     while (!g_quit) {

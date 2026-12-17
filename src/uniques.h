@@ -118,7 +118,7 @@ static int start_unique(Pet *p)
     double l, r; int el, er; walk_bounds(p, &l, &r, &el, &er);
     if (kind == UQ_CASTLE) {                            /* needs somebody else on the same surface */
         int best = -1;
-        for (int i = 0; i < WHO_COUNT; i++) { Pet *o = &g_pets[i]; if (i != p->who && uq_free(o) && o->plat == p->plat && fabs(o->px - p->px) > 60 * p->s && (best < 0 || rnd(0, 1))) best = i; }
+        for (int i = 0; i < WHO_COUNT; i++) { Pet *o = &g_pets[i]; if (i != p->who && uq_free(o) && o->plat == p->plat && fabs(o->px - p->px) > 60 * p->s && fabs(o->px - p->px) < 320 * p->s && (best < 0 || rnd(0, 1))) best = i; }
         if (best < 0) return 0;
         Pet *o = &g_pets[best];
         uq_begin(p, kind); uq_begin(o, UQ_PARTNER);

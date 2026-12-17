@@ -37,6 +37,7 @@ static void ga_toss(double x, double y, double tx, double ty, double T, double g
 static int ga_fly_ball(double g) { g_ga.bvy -= g; g_ga.bx += g_ga.bvx; g_ga.by += g_ga.bvy; if (g_ga.by < 5) { g_ga.by = 5; g_ga.bvy = -g_ga.bvy * 0.45; g_ga.bvx *= 0.7; return 1; } return 0; }
 
 /* try to set up a group action among pets on one surface; `lead` >= 0 forces the first member */
+static int g_ga_pick[4], g_ga_npick;             /* from the menu: exactly these (the first is the one clicked) */
 static int start_gang(int kind, int lead)
 {
     if (g_ga.kind) return 0;
@@ -62,6 +63,8 @@ static int start_gang(int kind, int lead)
             if (best < 0) break;
             pick_[n++] = best;
         }
+        if (n < need) continue;
+        if (g_ga_npick) { if (g_ga_npick != need) return 0; for (n = 0; n < need; n++) { pick_[n] = g_ga_pick[n]; if (!uq_free(&g_pets[pick_[n]]) || g_pets[pick_[n]].plat != p->plat) return 0; } }
         if (n < need) continue;
         for (int i = 1; i < n; i++) for (int j = i; j > 0 && g_pets[pick_[j]].px < g_pets[pick_[j - 1]].px; j--) { int t = pick_[j]; pick_[j] = pick_[j - 1]; pick_[j - 1] = t; }
         /* who gets which slot: left to right by where they already are */
@@ -330,7 +333,7 @@ static void ga_draw(Pet *p, uint32_t *buf)
         }
         if (k == GX_YAMS) {
             double x = hx, y = hy + 4, an = 0.5;
-            if (set == 4) { x = clampd(g_ga.bx, X - 92, X + 92); y = g_ga.by; an = g_ga.a; }          /* (never cut off) */
+            if (set == 4) { x = clampd(g_ga.bx, X - 85, X + 85); y = g_ga.by; an = g_ga.a; }          /* (never cut off) */
             if (set >= 2) { pic_line(&c, x - 7 * cos(an), y - 7 * sin(an), x + 7 * cos(an), y + 7 * sin(an), 6, 0xffb8622eu); pic_disc(&c, x + 2 * cos(an), y + 2 * sin(an), 1.6, 0xffd98a4au); }
             if (lead && set < 3 && (t / 5) % 2) pic_text(&c, hx, hy + 30, "+", 2, 0xfffff2a0u);
             return;

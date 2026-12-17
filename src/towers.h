@@ -6,7 +6,7 @@
 enum { TW_OFF, TW_HANG, TW_COLUMN };
 enum { TR_BOOST, TR_TOP, TR_BOTTOM, TR_MIDDLE, TR_BALL };
 #define TW_PART 7                              /* five, and two more if that is what it takes to meet */
-static struct { int kind, n, m[WHO_COUNT], role[WHO_COUNT], nt, nb, t, hold, step, ball, bt; double x, floor, px[WHO_COUNT + 1], py[WHO_COUNT + 1], ox[WHO_COUNT + 1], oy[WHO_COUNT + 1], mid_x, mid_y; unsigned next; } g_tw;
+static struct { int kind, n, m[WHO_COUNT], role[WHO_COUNT], nt, nb, t, hold, step, ball, bt, swing; double x, floor, px[WHO_COUNT + 1], py[WHO_COUNT + 1], ox[WHO_COUNT + 1], oy[WHO_COUNT + 1], mid_x, mid_y; unsigned next; } g_tw;
 static const wchar_t *TW_STRAIN[] = { L"i can barely hold on...", L"my arms!!", L"we're slipping", L"HURRY UP", L"i can't hold up anymore", L"who is so HEAVY", L"don't you DARE move", L"this was a bad idea" };
 
 static void tw_fall(double blast_x)             /* blast_x < 0: they just give out */
@@ -47,6 +47,7 @@ static int start_tower(int kind)
         tw_add(c[k++], TR_BOOST);
         for (int i = 0; i < links; i++) tw_add(c[k++], TR_TOP);
         g_tw.nt = links;
+        g_tw.swing = links >= 4 && !g_hv.on && rnd(0, 99) < 65;
     } else {                                    /* as many from each end as it takes to leave one pet's gap */
         double top = 0, bot = 0; int top_[TW_PART], bot_[TW_PART], nt = 0, nb = 0;
         while (room - top - bot > 1.3 * h) {
@@ -103,6 +104,10 @@ static void tower_tick(void)
             if (role == TR_BOTTOM) height += stand_height(p) * 0.9;
             if (i > arrived || role == TR_BALL) continue;              /* still waiting their turn */
             if (i == arrived) {                                        /* on the way */
+                if (!p->pup_phase) {                                   /* walks to the foot of it first */
+                    if (!near_walk(p, g_tw.x, (role == TR_BOOST ? 40 : 150) * p->s)) continue;
+                    jump_from_here(p);
+                }
                 double u = ++p->pup_t / (double)(role == TR_BOOST ? 12 : 26);
                 if (role == TR_BOOST) { br_fly(p, g_tw.x + 6 * p->s, g_tw.floor, u, 20 * p->s); p->frame = XF_LEAP; }
                 else if (role == TR_BOTTOM) { br_fly(p, g_tw.x, g_tw.floor - bh, u, 80 * p->s); p->frame = XF_LEAP; }
@@ -135,8 +140,27 @@ static void tower_tick(void)
             if (g_tw.role[i] == TR_BOTTOM && i == 0) p->py = g_tw.floor;
         }
         ++g_tw.t;
-        if (g_tw.step < g_tw.n) { if (g_tw.t > 40 * TPS) tw_fall(-1); return; }
+        if (g_tw.step < g_tw.n) { if (g_tw.t > 90 * TPS) tw_fall(-1); return; }
         g_tw.hold++;
+        if (g_tw.kind == TW_HANG && g_tw.swing && nt == g_tw.nt && !g_hv.on) {     /* the whole chain swings, and the bottom one is let go */
+            int L = g_tw.nt;
+            Pet *o = &g_pets[top[L - 1]];
+            double vx = (g_tw.px[L] - g_tw.ox[L]), dir = vx < 0 ? -1 : 1;
+            if (g_tw.hold == 1) { g_tw.ox[L] -= 5 * o->s; say(&g_pets[top[0]], L"SWING!!", 45); }
+            if (fabs(g_tw.px[L] - g_tw.x) < 260 * o->s) for (int i = 1; i <= L; i++) g_tw.ox[i] -= dir * 0.22 * o->s * i / L;    /* pumping with the swing */
+            if (g_tw.hold == 2 * (int)TPS) say(o, L"faster... FASTER", 40);
+            if ((g_tw.hold > 4 * TPS && fabs(vx) > 5 * o->s && (g_tw.px[L] - g_tw.x) * dir > 30 * o->s) || g_tw.hold > 9 * TPS) {
+                double side = dir > 0 ? o->work_r - o->px : o->px - o->work_l;
+                memset(&g_hv, 0, offsetof(__typeof__(g_hv), next));
+                g_hv.on = g_hv.out = g_hv.t = g_hv.flip = 1; g_hv.v = top[L - 1];
+                g_hv.floor = o->work_b - frame_low(o, F_STAND);
+                g_hv.vx = dir * fmax(1000 * o->s, side + 150 * o->s); g_hv.vy = -600 * o->s;
+                o->pup = PUP_HEAVE; o->angle = 0;
+                say(o, L"YEEEEET", 45);
+                tw_fall(-1);
+            }
+            return;
+        }
         if (g_tw.kind == TW_HANG) {
             if (g_tw.nt >= 5 && g_tw.hold == (int)TPS) { say(&g_pets[g_tw.m[1]], L"TOO HEAVY!!", 45); }
             if (g_tw.hold > (g_tw.nt >= 5 ? TPS * 3 / 2 : 7 * TPS)) tw_fall(-1);

@@ -67,7 +67,8 @@ static double g_dt = 1.0 / 60.0;     /* simulated seconds per frame (slow motion
 enum { IDM_SAY = 100, IDM_WAVE, IDM_SIT, IDM_FOLLOW, IDM_HEAD, IDM_TINY, IDM_MEDIUM, IDM_BIG,
        IDM_BYE_ONE, IDM_BYE_ALL, IDM_JUMP, IDM_HANG, IDM_EDGE, IDM_ACC_CLEAR, IDM_CUSTOM_LOAD, IDM_CUSTOM_DEL,
        IDM_GUN, IDM_GUNSND, IDM_CLEAN, IDM_REVIVE, IDM_PATCH, IDM_REVIVE_ALL, IDM_CGRAB,
-       IDM_BRING = 200, IDM_SET = 300, IDM_ACT = 400, IDM_ACC = 500, IDM_CSLOT = 600, IDM_CSIZE = 610, IDM_WEAPON = 620, IDM_BYE_OTHERS = 701 };     /* (700 is the front ends' "bring all") */
+       IDM_BRING = 200, IDM_SET = 300, IDM_ACT = 400, IDM_ACC = 500, IDM_CSLOT = 600, IDM_CSIZE = 610, IDM_WEAPON = 620, IDM_BYE_OTHERS = 701, IDM_MAKE_DEFAULT = 702,
+       IDM_WITH = 950 /* + who */, IDM_WITH_N = 990 /* + 2,3,4, or 0 for a lot */ };     /* (700 is the front ends' "bring all") */
 #define IDM_ROPE 850            /* + who: tie / untie that friend to the cursor */
 #define IDM_ROPE_CLEAR 880
 #define IDM_ROPE_LEN 890          /* + 0..4: rope length */
@@ -342,7 +343,7 @@ static double wrap_pi(double a) { while (a > M_PI) a -= 2 * M_PI; while (a < -M_
 static int  win_rect(Window w, int *x0, int *yt, int *x1, int *yb);    /* visible frame of a window; 0 = gone/hidden */
 static int hang_rect(Window w, int *x0, int *yt, int *x1, int *yb);    /* the same, plus CEIL_WIN */
 static void pointer_pos(int *x, int *y);
-enum { PUP_NONE, PUP_STACK, PUP_WARP, PUP_SPIDER, PUP_SWING, PUP_BOUNCE, PUP_FLY, PUP_CARRIED, PUP_HOP, PUP_CLING, PUP_TOWER, PUP_HELI };   /* what a puppet (ST_BRIDGE) is doing: stunts.h */
+enum { PUP_NONE, PUP_STACK, PUP_WARP, PUP_SPIDER, PUP_SWING, PUP_BOUNCE, PUP_FLY, PUP_CARRIED, PUP_HOP, PUP_CLING, PUP_TOWER, PUP_HELI, PUP_HEAVE };   /* what a puppet (ST_BRIDGE) is doing: stunts.h */
 #ifdef CW_CURSOR_GRAB
 static void cursor_warp(int x, int y);                                  /* move the real mouse pointer */
 static int  mouse_buttons(void);                                        /* nonzero while a mouse button is held */
@@ -2054,8 +2055,10 @@ static void catch_in_air(Pet *p)
     if (p->b_life <= 0 && rnd(0, 99) < 50) say(p, pick(CHARS[p->who].drag), 60);
 }
 
+static int stretch_hold(Pet *p);
 static void begin_drag(Pet *p)
 {
+    if (stretch_hold(p)) return;
     evil_touch(p);
     if (p->rb_on && (p->st == ST_FALL || p->st == ST_RAGDOLL || p->st == ST_WHANG || p->st == ST_EDGE)) { catch_in_air(p); return; }
     p->dragging = 1;
@@ -3784,8 +3787,15 @@ static int custom_set(Pet *p, const wchar_t *path)
 static void plat_blood_clear(void);
 
 /* ------------------------------------------------------------------ menu commands */
+/* who turns up when the app starts: Clockwise, unless somebody else was made the default */
+static int default_who(void) { int w = ini_get(L"General", L"default_pet", 0); return w >= 0 && w < WHO_COUNT ? w : 0; }
+static void hang_with(Pet *p, int other);
+static void hang_group(Pet *p, int count);
 static void handle_cmd(Pet *p, int cmd)
 {
+    if (p && cmd >= IDM_WITH && cmd < IDM_WITH + WHO_COUNT) { evil_touch(p); hang_with(p, cmd - IDM_WITH); return; }
+    if (p && cmd >= IDM_WITH_N && cmd < IDM_WITH_N + 5) { evil_touch(p); hang_group(p, cmd - IDM_WITH_N); return; }
+    if (cmd == IDM_MAKE_DEFAULT) { if (p) { ini_put(L"General", L"default_pet", p->who); say(p, L"i'm first now", 45); } return; }
     if (cmd == IDM_WINMOVE) { g_winmove = !g_winmove; ini_put(L"General", L"move_windows", g_winmove); return; }
     if (cmd >= IDM_BRING && cmd < IDM_BRING + WHO_COUNT) { spawn(cmd - IDM_BRING, NULL); return; }
     if (cmd >= IDM_SET && cmd < IDM_SET + 50) {

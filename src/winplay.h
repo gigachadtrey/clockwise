@@ -262,16 +262,21 @@ static void br_tick(void)
 #include "stunts.h"
 #include "tricks.h"
 #include "towers.h"
+#include "tug.h"
 #include "uniques.h"
+#include "hang.h"
 
 /* once per behaviour tick */
+static void stretch_restore(void);
 static void wp_tick(void)
 {
+    stretch_restore();
     br_tick();
     sc_tick();
     stunt_tick();
     tricks_tick();
     tower_tick();
+    stretch_tick();
     uq_tick();
     if (g_pull.left > 0 && g_tick % 2 == 0) {
         g_pull.left--;

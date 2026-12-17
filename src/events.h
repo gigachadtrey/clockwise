@@ -24,6 +24,8 @@ static const wchar_t *BOUNCE_L[] = { L"boing!", L"trampoline!", L"higher!!", L"w
 static const wchar_t *SLIDE_L[] = { L"sliiide!", L"watch this", L"no brakes" };
 #define ANY_OF(a) a[rand() % (int)(sizeof a / sizeof a[0])]
 
+static int sc_free(Pet *p);
+static int g_ev_cap;                              /* a menu request for "with N": no more than this many */
 static double ev_speed(Pet *p) { return (32.0 / 24.0) * p->s * 2.3; }
 static void act_begin(Pet *p, int act, int ticks)
 {
@@ -272,6 +274,8 @@ static int ev_start(Pet *near_pet, int kind)
     Pet *f = &g_pets[best[0]];
     double l, r; int el, er; walk_bounds(f, &l, &r, &el, &er);
     if (!kind) kind = rnd(1, EV_COUNT - 1);
+    if (g_ev_cap && nb > g_ev_cap) nb = g_ev_cap;
+    if (kind == EV_CONGA && !g_ev_cap && nb > 3) nb = 3;                  /* a short line: the rest jump on one by one */
     double gap = half_w(f) * (kind == EV_HUG ? 1.2 : kind == EV_CONGA ? 2.0 : 2.6);
     if (gap * (nb - 1) > r - l) gap = (r - l) / (nb - 1);
     if (gap < half_w(f) * 0.8) return 0;                   /* window too narrow for a crowd */
@@ -353,18 +357,25 @@ static void ev_tick(void)
     case EV_CONGA: {                                        /* one behind the other, all facing the way they're going */
         double l, r; int el, er; walk_bounds(lead, &l, &r, &el, &er);
         double gap = half_w(lead) * 2.0;
+        if (t % (int)(TPS / 2) == 0 && n < WHO_COUNT) {      /* every half second, somebody close by hops on the back */
+            Pet *tail = &g_pets[g_ev.m[n - 1]]; int best = -1; double bd = 320 * tail->s;
+            for (int i = 0; i < WHO_COUNT; i++) { Pet *p = &g_pets[i]; double d = fabs(p->px - tail->px); if (d < bd && p->plat == tail->plat && p->plat_bot == tail->plat_bot && sc_free(p) && !p->uq) { bd = d; best = i; } }
+            if (best >= 0) { Pet *p = &g_pets[best]; act_begin(p, ACT_GROUP, 1200); p->act_n = t; g_ev.m[n++] = best; g_ev.n = n; g_ev.x = t; say(p, ANY_OF(EV_CONGA_L), 30); }
+        }
         lead->px = clampd(lead->px + g_ev.dir * ev_speed(lead) * 0.45, l, r);
         for (int i = 0; i < n; i++) {
             Pet *p = &g_pets[g_ev.m[i]];
-            if (i) p->px += clampd(lead->px - g_ev.dir * gap * i - p->px, -ev_speed(p), ev_speed(p));
+            double u = p->act_n ? (t - p->act_n) / 16.0 : 1;
+            if (i) p->px += clampd(clampd(lead->px - g_ev.dir * gap * i, l, r) - p->px, -ev_speed(p) * (u < 1 ? 4 : 1.5), ev_speed(p) * (u < 1 ? 4 : 1.5));
             p->facing = g_ev.dir;
             int step = (t / 4) % 8;                        /* step, step, step, KICK (and again, other leg) */
             p->frame = XF_CONGA0 + step;
             p->hop = step % 4 == 3 ? -7 * p->s : -(step % 2) * 2 * p->s;
+            if (u >= 0 && u < 1) { p->hop = -sin(u * M_PI) * 55 * p->s; p->frame = XF_LEAP; }      /* the jump in */
             p->angle = 0;
         }
         if (t % 60 == 20) say(&g_pets[g_ev.m[rnd(0, n - 1)]], ANY_OF(EV_CONGA_L), 36);
-        if (t > 40 && (g_ev.dir > 0 ? lead->px >= r - 2 : lead->px <= l + 2)) ev_stop();
+        if (t > 40 && t - g_ev.x > 2 * TPS && (g_ev.dir > 0 ? lead->px >= r - 2 : lead->px <= l + 2)) ev_stop();
         break;
     }
     case EV_PYRAMID: {                                      /* climb on each other: rows of n, n-1, ... */

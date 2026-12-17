@@ -50,6 +50,8 @@ static int stack_join(void)
     if (p->b_life <= 0) say(p, pick(CHARS[p->who].hop), 35);
     return 1;
 }
+static int near_walk(Pet *p, double x, double range);
+static void jump_from_here(Pet *p);
 static void stack_tick(void)
 {
     if (!g_st.n) return;
@@ -63,6 +65,10 @@ static void stack_tick(void)
         top -= stand_height(under) * 0.9;
         double x = base->px + sin(g_tick * 0.09 + i * 0.7) * i * (g_st.n - 1) * 1.1 * p->s;
         if (i == g_st.n - 1 && !g_st.landed) {          /* still on the way up */
+            if (!p->pup_phase) {                        /* walks over before climbing */
+                if (!near_walk(p, base->px, 150 * p->s)) { if (++g_st.t > 15 * TPS) { stack_fall(); return; } continue; }
+                jump_from_here(p);
+            }
             double u = ++p->pup_t / 24.0;
             br_fly(p, x, top, u, 110 * p->s); p->frame = XF_LEAP;
             if (u >= 1) { g_st.landed = 1; g_st.t = 0; if (g_st.n > STACK_MAX) { say(p, L"one more!!", 30); g_st.landed = 2; } }

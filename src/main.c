@@ -694,13 +694,13 @@ static void show_menu(Pet *p)
         int anyone = 0;
         for (int i = 0; i < WHO_COUNT; i++) {
             if (i == p->who || !g_pets[i].alive) continue;
-            if (anyone) AppendMenuW(hm, MF_SEPARATOR, 0, NULL);
-            swprintf(buf, 128, L"Chat with %ls", CHARS[i].name); AppendMenuW(hm, MF_STRING, IDM_ACT + i * 4 + 0, buf);
-            swprintf(buf, 128, L"Hug %ls", CHARS[i].name); AppendMenuW(hm, MF_STRING, IDM_ACT + i * 4 + 1, buf);
-            swprintf(buf, 128, L"Play tag with %ls", CHARS[i].name); AppendMenuW(hm, MF_STRING, IDM_ACT + i * 4 + 2, buf);
+            AppendMenuW(hm, MF_STRING, IDM_WITH + i, CHARS[i].name);
             anyone = 1;
         }
         if (!anyone) AppendMenuW(hm, MF_STRING | MF_GRAYED, 0, L"Nobody else is here (Bring a friend)");
+        AppendMenuW(hm, MF_SEPARATOR, 0, NULL);
+        AppendMenuW(hm, MF_STRING, IDM_WITH_N + 2, L"With 2 people"); AppendMenuW(hm, MF_STRING, IDM_WITH_N + 3, L"With 3 people");
+        AppendMenuW(hm, MF_STRING, IDM_WITH_N + 4, L"With 4 people"); AppendMenuW(hm, MF_STRING, IDM_WITH_N, L"With a lot of people");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)hm, L"Hang out with");
         AppendMenuW(m, MF_POPUP, (UINT_PTR)accessories_menu(p), L"Accessories");
     }
@@ -719,6 +719,7 @@ static void show_menu(Pet *p)
     AppendMenuW(m, MF_POPUP, (UINT_PTR)sz, L"Size");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     if (p) { swprintf(buf, 128, L"Bye %ls", CHARS[p->who].name); AppendMenuW(m, MF_STRING, IDM_BYE_ONE, buf); }
+    if (p) AppendMenuW(m, MF_STRING | (default_who() == p->who ? MF_CHECKED : 0), IDM_MAKE_DEFAULT, L"Make default");
     if (p) AppendMenuW(m, MF_STRING, IDM_BYE_OTHERS, L"Bye friends (everyone but this one)");
     AppendMenuW(m, MF_STRING, IDM_BYE_ALL, L"Bye everyone (exit)");
     HWND owner = p ? PW(p)->wnd : g_ctl;
@@ -900,7 +901,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE prev, LPSTR cmd, int show)
     core_init();
     if (ini_get(L"General", L"size", -1) < 0) g_size = SIZE_BIG;    /* Big until another size is picked */
     refresh_plats();
-    spawn(WHO_CLOCKWISE, NULL);
+    spawn(default_who(), NULL);
 
     QueryPerformanceFrequency(&g_qpf);
     g_frame_q = g_qpf.QuadPart / 60;

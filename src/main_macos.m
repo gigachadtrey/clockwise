@@ -742,14 +742,13 @@ static NSMenu *build_menu(Pet *p)
         int anyone = 0;
         for (int i = 0; i < WHO_COUNT; i++) {
             if (i == p->who || !g_pets[i].alive) continue;
-            if (anyone) add_sep(hm);
-            NSString *o = wstr(CHARS[i].name);
-            add_item(hm, [@"Chat with " stringByAppendingString:o], IDM_ACT + i * 4 + 0, 0);
-            add_item(hm, [@"Hug " stringByAppendingString:o], IDM_ACT + i * 4 + 1, 0);
-            add_item(hm, [@"Play tag with " stringByAppendingString:o], IDM_ACT + i * 4 + 2, 0);
+            add_item(hm, wstr(CHARS[i].name), IDM_WITH + i, 0);
             anyone = 1;
         }
         if (!anyone) add_label(hm, @"Nobody else is here (Bring a friend)");
+        add_sep(hm);
+        add_item(hm, @"With 2 people", IDM_WITH_N + 2, 0); add_item(hm, @"With 3 people", IDM_WITH_N + 3, 0);
+        add_item(hm, @"With 4 people", IDM_WITH_N + 4, 0); add_item(hm, @"With a lot of people", IDM_WITH_N, 0);
         add_sub(m, @"Hang out with", hm);
         add_sub(m, @"Accessories", accessories_menu(p));
     }
@@ -768,6 +767,7 @@ static NSMenu *build_menu(Pet *p)
     add_sub(m, @"Size", sz);
     add_sep(m);
     if (p) add_item(m, [@"Bye " stringByAppendingString:name], IDM_BYE_ONE, 0);
+    if (p) add_item(m, @"Make default", IDM_MAKE_DEFAULT, default_who() == p->who);
     if (p) add_item(m, @"Bye friends (everyone but this one)", IDM_BYE_OTHERS, 0);
     add_item(m, @"Bye everyone (exit)", IDM_BYE_ALL, 0);
     return m;
@@ -961,7 +961,7 @@ int main(int argc, char **argv)
         if (ini_get(L"General", L"size", -1) < 0) g_size = SIZE_BIG;    /* Big until another size is picked */
         if (size_arg > 0) g_size = size_arg;
         refresh_plats();
-        spawn(WHO_CLOCKWISE, NULL);
+        spawn(default_who(), NULL);
         status_init(app);
         g_next = CACurrentMediaTime();
         NSTimer *timer = [NSTimer timerWithTimeInterval:FRAME_REAL target:app selector:@selector(tick:) userInfo:nil repeats:YES];
