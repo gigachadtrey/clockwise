@@ -92,9 +92,12 @@ enum { ST_STAND, ST_WALK, ST_SIT, ST_FALL, ST_LAND, ST_DRAG, ST_WAVE, ST_SURPRIS
        ST_CROUCH, ST_BYE, ST_RAGDOLL, ST_GETUP, ST_WHANG, ST_EDGE, ST_TALK, ST_HUG, ST_CHASE, ST_FLEE, ST_CARRY, ST_EVENT, ST_BRIDGE };
 /* extra poses built at run time from the ragdoll part layers (so every character gets them): arms up, and a run
    with one arm raised. They keep the head and torso of the standing pose, so head / joint tables are the standing ones. */
-#define XF_COUNT 23
+enum { AN_CLAP, AN_CHEER, AN_BALANCE, AN_JACKS, AN_POINT, AN_DAB, AN_FLEX, AN_KICK, AN_PUNCH, AN_SHRUG, AN_GUITAR, AN_MARCH, AN_STRETCH, AN_DISCO, AN_SNEEZE, AN_SHIVER, AN_PULL, AN_COUNT };
+#define AN_IDLE AN_SNEEZE            /* the ones before this are also done just for fun */
+#define XF_COUNT (23 + AN_COUNT * 2)
 #define NF (F_COUNT + XF_COUNT)
-enum { XF_LEAP = F_COUNT, XF_RUN0, XF_CONGA0 = XF_RUN0 + 6, XF_SPRINT0 = XF_CONGA0 + 8 };
+enum { XF_LEAP = F_COUNT, XF_RUN0, XF_CONGA0 = XF_RUN0 + 6, XF_SPRINT0 = XF_CONGA0 + 8, XF_ANIM0 = XF_SPRINT0 + 8 };
+#define XF_ANIM(a, f) (XF_ANIM0 + (a) * 2 + (f))
 #define TBL(fr) ((fr) >= F_COUNT ? F_STAND : (fr))
 enum { IT_NONE, IT_TALK, IT_HUG, IT_TAG, IT_COMFORT, IT_WAVE, IT_MOURN };
 enum { SLOT_HEAD, SLOT_FACE, SLOT_NECK, SLOT_COUNT };
@@ -234,6 +237,7 @@ typedef struct Pet {
     uint32_t *rot_buf; int rot_cap;          /* reusable rotation scratch buffer */
     int rub_dir, rub_rev, rub_idle, rub_x, rub_y; double rub_dist; int pet_say_t;
     Window plat; int plat_x0, plat_x1, plat_wl, plat_wt;   /* standing window (live geometry) */
+    int pup, pup_t, pup_phase, web, warp; double sx[2], sy[2];   /* stunts.h */
     int plat_bot, tgt_bot, tgt_side, job; double tgt_y, from_x, from_y;   /* on a bottom edge / aiming at one; window jobs */
     double gvy;                              /* vertical velocity of the surface he stands on (px/s) */
     double wt_hist[4], wl_hist[4]; int wt_n;  /* last window-top / left-edge positions (velocity from a short baseline) */
@@ -673,6 +677,17 @@ static void build_extra_frames(Pet *p)
             double ph = 2 * M_PI * k / 8;
             compose_pose(p, fi, 15 + k, -62 * sin(ph) + 18, 62 * sin(ph) + 18, 52 * sin(ph), -52 * sin(ph));
         }
+        static const double an[AN_COUNT][2][4] = {      /* far arm, near arm, far leg, near leg (degrees) */
+            { { 55, 72, 0, 0 }, { 88, 104, 0, 0 } },        { { 150, -150, 0, 0 }, { 168, -168, -10, 10 } },
+            { { -82, 82, 0, 0 }, { -96, 96, 0, 0 } },       { { -18, 18, 0, 0 }, { 155, -155, -30, 30 } },
+            { { 0, 92, -6, 8 }, { 0, 104, -6, 8 } },        { { 112, 128, -8, 12 }, { 122, 140, -8, 12 } },
+            { { 115, -115, -12, 12 }, { 140, -140, -12, 12 } }, { { 45, -35, 0, 0 }, { -35, 65, -8, 82 } },
+            { { -25, 92, -16, 20 }, { 92, -25, -16, 20 } }, { { -48, 48, 0, 0 }, { -30, 30, 0, 0 } },
+            { { 68, 30, -18, 18 }, { 74, 56, -18, 18 } },   { { 34, -34, 0, 62 }, { -34, 34, 62, 0 } },
+            { { 178, 182, 0, 0 }, { -140, 140, -6, 6 } },   { { -40, 155, -24, 0 }, { -155, 40, 0, 24 } },
+            { { 20, 140, 0, 0 }, { 45, 65, -10, 10 } },     { { -42, 42, -4, 4 }, { -58, 58, 4, -4 } },     /* sneeze, shiver */
+            { { 72, 88, -18, 26 }, { 46, 62, -28, 38 } } };                                             /* pull */
+        for (int k = 0; k < AN_COUNT; k++) for (int q = 0; q < 2; q++) compose_pose(p, fi, 23 + k * 2 + q, an[k][q][0], an[k][q][1], an[k][q][2], an[k][q][3]);
     }
     for (int f = 0; f < 2; f++)
         for (int i = F_COUNT; i < NF; i++) {
@@ -947,6 +962,7 @@ static int world_surfaces(Pet *p, RBSurf *out)
 static int flight_surfaces(Pet *p, RBSurf *out)
 {
     int n = world_surfaces(p, out), id = 0;
+    if (p->warp) { int k = 0; for (int i = 0; i < n; i++) if (out[i].id != -2 && out[i].id != -3) out[k++] = out[i]; n = k; }
     if (p->flight == FLIGHT_TARGET && p->tgt_kind != TGT_PLAT) return n;   /* floor only */
     for (int i = 0; i < g_nplats && id < SF_MAX && n < SF_MAX; i++) {
         Plat *q = &g_plats[i];
@@ -1265,6 +1281,7 @@ static void set_state(Pet *p, int s, int dur)
     if (s != ST_WALK) p->climb_kind = 0;
     if (s != ST_CROUCH && s != ST_FALL && s != ST_LAND) { p->pounce = 0; p->chain = 0; }
     if (s != ST_CROUCH && s != ST_FALL && s != ST_WHANG) p->job = 0;
+    if (s != ST_FALL && s != ST_RAGDOLL) p->warp = 0;
 }
 static int on_ground(Pet *p)
 {
@@ -1691,6 +1708,10 @@ static void flight_physics(Pet *p, int locked, RBStats *st)
         }
     }
     b->inv_I = saveI;
+    if (p->warp) {                                      /* out one side, in the other */
+        double cx = p->rb[0].x, w = p->work_r - p->work_l, shift = cx < p->work_l - 10 ? w : cx > p->work_r + 10 ? -w : 0;
+        if (shift) for (int i = 0; i < p->nrb; i++) { p->rb[i].x += shift; rb_update_world(&p->rb[i]); rb_sync_prev(&p->rb[i]); }
+    }
     rb_sync_pet(p);
 }
 /* Turn the whole-body ragdoll into a jointed one: torso, head, two arms, two legs as separate rigid
@@ -2446,6 +2467,7 @@ static void end_drag(Pet *p)
     int hard = was_limp || sp > 380 / g_sens || fabs(b->w) > 2.5 / g_sens;
     if (hard) {
         choose_throw_target(p);                     /* a real throw: pick ONE landing platform now */
+        p->warp = rnd(0, 99) < 45;                  /* ...and maybe the sides of the screen are open */
         for (int i = 0; i < g_nplats; i++) {        /* let go just above a window's bottom edge: stands there */
             Plat *q = &g_plats[i];
             if (!q->bot || p->px < q->x0 || p->px > q->x1 || q->y >= p->work_b - 30 * p->s) continue;
@@ -3092,7 +3114,7 @@ static void step(Pet *p)
             if (p->st == ST_FLEE) { p->facing = -p->facing; nx = p->px + p->facing * spd; }
         }
         p->px = clampd(nx, left, right);
-        p->frame = XF_SPRINT0 + (p->st_t / 2) % 8; p->angle = p->facing * 0.14;
+        p->frame = XF_SPRINT0 + (p->st_t / 2) % 8;
         if (p->st == ST_CHASE && fabs(o->px - p->px) < 24 * p->s) {
             say(p, pick(CHARS[p->who].catch_), 45);
             if (--p->tag_left <= 0) {
@@ -3144,7 +3166,7 @@ static void step(Pet *p)
             }
             p->facing = dx < 0 ? -1 : 1;
         }
-        if (p->run_t > 0) { p->frame = XF_SPRINT0 + (p->st_t / 2) % 8; p->angle = p->facing * 0.14; }
+        if (p->run_t > 0) { p->frame = XF_SPRINT0 + (p->st_t / 2) % 8; }
         else p->frame = F_WALK0 + (p->st_t / 4) % 6;
         p->px += p->facing * (32.0 / 24.0) * p->s * (p->run_t > 0 ? 2.3 : 1.0);
         if (p->px <= left || p->px >= right) {
@@ -3928,7 +3950,7 @@ static void core_frame(int legacy, int refreshed)
     {   static char on[WHO_COUNT];
         for (int i = 0; i < WHO_COUNT; i++) {
             Pet *p = &g_pets[i];
-            if (p->alive && p->rope && p->rope_init) {
+            if (p->alive && ((p->rope && p->rope_init) || p->web)) {
                 int xy[ROPE_N * 2];
                 for (int k = 0; k < ROPE_N; k++) { xy[k * 2] = (int)lround(p->rope_x[k]); xy[k * 2 + 1] = (int)lround(p->rope_y[k]); }
                 plat_rope(i, xy, ROPE_N); on[i] = 1;

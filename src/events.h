@@ -3,7 +3,7 @@
  * moving window, falling off a closed one, being picked up or knocked over all work as usual. */
 enum { ACT_BALANCE = 1, ACT_BOUNCE, ACT_KNOCK, ACT_PATROL, ACT_PEEK, ACT_SLIDE, ACT_DANCE, ACT_STOMP,
        ACT_FLIP, ACT_CARTWHEEL, ACT_HEADSTAND, ACT_PUSHUPS, ACT_SNEEZE, ACT_MOONWALK, ACT_SHIVER, ACT_LAUGH, ACT_SNEAK,
-       ACT_PIROUETTE, ACT_VICTORY, ACT_BOW, ACT_KARATE, ACT_SCENE = 99, ACT_GROUP = 100 };
+       ACT_PIROUETTE, ACT_VICTORY, ACT_BOW, ACT_KARATE, ACT_ANIM, ACT_SCENE = 99, ACT_GROUP = 100 };
 enum { EV_NONE, EV_CHAT, EV_DANCE, EV_CONGA, EV_RACE, EV_HUG, EV_NAP, EV_LEAPFROG, EV_WAVE, EV_PYRAMID, EV_COUNT };
 static struct { int kind, t, phase, dir, turn, n, m[WHO_COUNT]; unsigned next; double x; } g_ev;
 
@@ -65,18 +65,28 @@ static int try_act(Pet *p)
     int act;
     if (p->plat && room) { static const int w[] = { ACT_BALANCE, ACT_BOUNCE, ACT_KNOCK, ACT_PATROL, ACT_PEEK, ACT_SLIDE, ACT_DANCE }; act = w[rnd(0, 6)]; }
     else act = rnd(0, 1) ? ACT_DANCE : ACT_BOUNCE;
-    if (rnd(0, 99) < 60) act = rnd(ACT_FLIP, ACT_KARATE);       /* a trick that works anywhere */
+    if (rnd(0, 99) < 60) {                                      /* a trick that works anywhere */
+        static const int t[] = { ACT_FLIP, ACT_SNEEZE, ACT_MOONWALK, ACT_SHIVER, ACT_PIROUETTE, ACT_VICTORY };
+        act = rnd(0, 99) < 70 ? ACT_ANIM : t[rnd(0, 5)];
+    }
     if (p->plat && !p->plat_bot && rnd(0, 99) < 10) act = ACT_STOMP;
     act_begin(p, act, 600);
     p->act_x = p->px;
+    if (act == ACT_ANIM) {
+        static const wchar_t *al[AN_COUNT] = { L"bravo!", L"woooo!", L"look, balance", L"cardio time", L"over there!", L"*dabs*", L"check these out", L"hi-ya!",
+                                               L"float like a butterfly", L"idk", L"\x266a shredding \x266a", L"hup two", L"biiig stretch", L"disco!" };
+        p->act_dir = rnd(0, AN_IDLE - 1);
+        if (p->b_life <= 0) say(p, al[p->act_dir], 45);
+        return 1;
+    }
     if (act == ACT_BALANCE || act == ACT_PATROL || act == ACT_PEEK || act == ACT_SLIDE) {
         p->act_dir = p->px - l < r - p->px ? 1 : -1;                 /* head for the far end */
         if (act == ACT_PEEK) p->act_dir = -p->act_dir;               /* (peeking: the near one) */
     }
     if (act >= ACT_FLIP) {
-        static const wchar_t *tl[] = { L"watch this", L"hup!", L"ta-da", L"look, no hands", L"ah... ah...", L"hee hee", L"brr", L"hahaha", L"shhh", L"spin!", L"yesss!", L"thank you, thank you", L"HI-YA!" };
-        static const signed char ti[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
-        if (p->b_life <= 0) say(p, tl[ti[act - ACT_FLIP]], 45);
+        static const wchar_t *tl[] = { L"watch this", L"ah... ah...", L"hee hee", L"brr", L"spin!", L"yesss!" };
+        int k = act == ACT_FLIP ? 0 : act == ACT_SNEEZE ? 1 : act == ACT_MOONWALK ? 2 : act == ACT_SHIVER ? 3 : act == ACT_PIROUETTE ? 4 : 5;
+        if (p->b_life <= 0) say(p, tl[k], 45);
         return 1;
     }
     if (p->b_life <= 0) say(p, act == ACT_STOMP ? L"STOMP!" : act == ACT_BALANCE ? ANY_OF(BALANCE_L) : act == ACT_BOUNCE ? ANY_OF(BOUNCE_L) : act == ACT_KNOCK ? ANY_OF(KNOCK_L) :
@@ -91,8 +101,7 @@ static void solo_frame(Pet *p)
     switch (p->act) {
     case ACT_BALANCE:                                       /* tightrope walk along the title bar, arms out */
         if (ev_walk(p, end, p->s * 0.8)) { say(p, L"ta-da!", 45); act_end(p); return; }
-        p->frame = (t / 10) % 2 ? XF_LEAP : F_STAND;
-        p->angle = 0.16 * sin(t * 0.21) + 0.05 * sin(t * 0.53);
+        p->frame = XF_ANIM(AN_BALANCE, (t / 10) % 2);
         break;
     case ACT_BOUNCE: {                                      /* trampolines on the spot, higher every time */
         int k = t / 22; double u = (t % 22) / 22.0;
@@ -102,7 +111,7 @@ static void solo_frame(Pet *p)
         break;
     }
     case ACT_KNOCK:                                         /* stamps on the window to see who's in */
-        p->frame = (t % 16) < 8 ? F_LAND : F_STAND;
+        p->frame = XF_ANIM(AN_PUNCH, (t % 16) < 8);
         if (t % 16 < 6 && (t / 16) % 3 != 2) p->hop = -4 * p->s; else p->hop = 0;
         if (t == 62 && p->b_life <= 0) say(p, ANY_OF(KNOCK_L), 50);
         if (t > 120) act_end(p);
@@ -118,8 +127,7 @@ static void solo_frame(Pet *p)
         if (p->act_n == 0) { if (ev_walk(p, end, p->s * 1.4)) p->act_n = 1; return; }
         p->facing = p->act_dir;
         p->act_n++;
-        p->angle = -p->act_dir * 0.34 * sin(clampd(p->act_n / 70.0, 0, 1) * M_PI);
-        p->frame = F_SURPRISED;
+        p->frame = XF_ANIM(AN_POINT, (p->act_n / 12) % 2);
         if (p->act_n == 30 && p->b_life <= 0) say(p, ANY_OF(PEEK_L), 55);
         if (p->act_n > 75) act_end(p);
         break;
@@ -130,7 +138,6 @@ static void solo_frame(Pet *p)
         p->facing = p->act_dir;
         p->px += p->act_dir * p->s * 6.0;
         p->frame = p->act_n < 24 ? XF_SPRINT0 + (p->act_n / 2) % 8 : F_LAND;
-        p->angle = p->act_n >= 24 ? p->act_dir * 0.22 : 0;
         if ((p->act_dir > 0 && p->px >= r) || (p->act_dir < 0 && p->px <= l)) {
             p->act = 0; p->angle = 0;
             p->leave_win = p->plat; p->leave_t = 0.5; p->plat = 0; p->rb_on = 0; p->popping = p->jumping = 0;
@@ -156,29 +163,9 @@ static void solo_frame(Pet *p)
         if (t > 46) act_end(p);
         break;
     }
-    case ACT_CARTWHEEL:
-        p->act_x = clampd(p->act_x + p->facing * 3.4 * p->s, l, r);
-        spin_pose(p, p->facing * t / 14.0 * M_PI, 0);
-        p->frame = XF_LEAP;
-        if (t >= 28 || p->act_x <= l || p->act_x >= r) { p->angle = 0; p->px = p->act_x; act_end(p); }
-        break;
-    case ACT_HEADSTAND: {
-        double u = t < 14 ? t / 14.0 : t > 80 ? clampd((94 - t) / 14.0, 0, 1) : 1;
-        spin_pose(p, M_PI * u + (u >= 1 ? 0.07 * sin(t * 0.3) : 0), 0);
-        p->frame = (t / 12) % 2 ? XF_LEAP : F_STAND;
-        if (t > 94) { p->px = p->act_x; act_end(p); }
-        break;
-    }
-    case ACT_PUSHUPS: {
-        double u = fabs(sin(t * 0.2));
-        p->angle = p->facing * (M_PI / 2 - 0.12 - 0.22 * u); p->px = p->act_x - p->facing * stand_height(p) * 0.45; p->hop = -3 * p->s;
-        p->frame = XF_LEAP;
-        if (t > 110) { p->px = p->act_x; act_end(p); }
-        break;
-    }
     case ACT_SNEEZE:
-        p->frame = t < 30 ? F_SURPRISED : t < 44 ? F_LAND : F_STAND;
-        p->angle = t < 30 ? -p->facing * 0.012 * t : t < 44 ? p->facing * 0.4 : 0;
+        p->frame = t < 30 ? XF_ANIM(AN_SNEEZE, 0) : t < 44 ? XF_ANIM(AN_SNEEZE, 1) : F_STAND;
+        p->hop = t >= 30 && t < 38 ? -7 * p->s : 0;
         if (t == 30) say(p, L"ACHOO!!", 40);
         if (t > 60) act_end(p);
         break;
@@ -188,18 +175,8 @@ static void solo_frame(Pet *p)
         if (t > 80) act_end(p);
         break;
     case ACT_SHIVER:
-        p->px = p->act_x + (t % 4 < 2 ? 1.6 : -1.6) * p->s; p->frame = F_SURPRISED;
+        p->px = p->act_x + (t % 4 < 2 ? 1.6 : -1.6) * p->s; p->frame = XF_ANIM(AN_SHIVER, (t / 6) % 2);
         if (t > 70) { p->px = p->act_x; act_end(p); }
-        break;
-    case ACT_LAUGH:
-        p->angle = 0.11 * sin(t * 0.9); p->hop = -fabs(sin(t * 0.55)) * 5 * p->s;
-        p->frame = (t / 7) % 2 ? F_PET0 : F_PET1;
-        if (t > 70) act_end(p);
-        break;
-    case ACT_SNEAK:
-        p->act_x = clampd(p->act_x + p->facing * 0.6 * p->s, l, r);
-        p->px = p->act_x; p->angle = p->facing * 0.2; p->frame = (t / 14) % 2 ? F_LAND : F_WALK0 + (t / 14) % 6;
-        if (t > 120) act_end(p);
         break;
     case ACT_PIROUETTE:
         if (t % 5 == 0) p->facing = -p->facing;
@@ -212,18 +189,11 @@ static void solo_frame(Pet *p)
         if (t >= 80) act_end(p);
         break;
     }
-    case ACT_BOW:
-        p->angle = p->facing * 0.55 * sin(clampd(t / 56.0, 0, 1) * M_PI); p->frame = F_STAND;
-        if (t > 64) act_end(p);
+    case ACT_ANIM:
+        p->frame = XF_ANIM(p->act_dir, (t / 9) % 2);
+        p->hop = p->act_dir == AN_JACKS || p->act_dir == AN_CHEER ? -fabs(sin(t * M_PI / 18)) * 10 * p->s : 0;
+        if (t > 100) act_end(p);
         break;
-    case ACT_KARATE: {
-        int k = (t / 12) % 3;
-        p->frame = k == 0 ? XF_CONGA0 + 3 : k == 1 ? F_LAND : XF_CONGA0 + 7;
-        p->angle = k == 1 ? 0 : -p->facing * 0.18;
-        if (t % 24 == 2) say(p, L"HI-YA!", 20);
-        if (t > 72) act_end(p);
-        break;
-    }
     case ACT_DANCE:
         p->frame = (t / 24) % 2 ? F_WAVE0 + (t / 6) % 2 : (t / 8) % 2 ? XF_LEAP : F_STAND;
         p->hop = -fabs(sin(t * 0.26)) * 11 * p->s;
@@ -391,7 +361,7 @@ static void ev_tick(void)
             int step = (t / 4) % 8;                        /* step, step, step, KICK (and again, other leg) */
             p->frame = XF_CONGA0 + step;
             p->hop = step % 4 == 3 ? -7 * p->s : -(step % 2) * 2 * p->s;
-            p->angle = g_ev.dir * 0.07;
+            p->angle = 0;
         }
         if (t % 60 == 20) say(&g_pets[g_ev.m[rnd(0, n - 1)]], ANY_OF(EV_CONGA_L), 36);
         if (t > 40 && (g_ev.dir > 0 ? lead->px >= r - 2 : lead->px <= l + 2)) ev_stop();
@@ -428,7 +398,7 @@ static void ev_tick(void)
                     g_ev.x = t; say(p, ANY_OF(EV_WIN), 70);
                 }
                 p->frame = F_WAVE0 + (t / 6) % 2;
-            } else { p->frame = XF_SPRINT0 + (t / 2) % 8; p->angle = p->facing * 0.14; p->hop = -((t / 2) % 4 == 1) * 5 * p->s; }
+            } else { p->frame = XF_SPRINT0 + (t / 2) % 8; p->hop = -((t / 2) % 4 == 1) * 5 * p->s; }
         }
         if (g_ev.x && t > g_ev.x + 75) { Pet *p = &g_pets[g_ev.m[rnd(0, n - 1)]]; if (p->b_life <= 0) say(p, ANY_OF(EV_LOSE), 60); ev_stop(); }
         break;

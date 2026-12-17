@@ -256,16 +256,18 @@ static void br_tick(void)
 }
 
 #include "scenes.h"
+#include "stunts.h"
 
 /* once per behaviour tick */
 static void wp_tick(void)
 {
     br_tick();
     sc_tick();
+    stunt_tick();
     if (g_pull.left > 0 && g_tick % 2 == 0) {
         g_pull.left--;
         if (!g_pull.who->alive || !win_nudge(g_pull.who, g_pull.w, 0, 3, 0, 0)) g_pull.left = 0;
-        for (int i = 0; i < WHO_COUNT; i++) { Pet *p = &g_pets[i]; if (p->alive && on_ground(p) && p->plat == g_pull.w) p->frame = g_pull.left % 4 < 2 ? F_LAND : F_STAND; }
+        for (int i = 0; i < WHO_COUNT; i++) { Pet *p = &g_pets[i]; if (p->alive && on_ground(p) && p->plat == g_pull.w) p->frame = XF_ANIM(AN_PULL, (g_pull.left / 4) % 2); }
     }
     /* stretching: both sides have hold */
     for (int i = 0; i < WHO_COUNT; i++) {

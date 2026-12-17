@@ -99,7 +99,7 @@ static void sc_tick(void)
             if (ev_walk(a, v->px + side * 34 * a->s, ev_speed(a) * 1.6) || t > 40) {
                 a->frame = XF_CONGA0; face(a, v); say(v, L"wait wait wait", 45);
                 sc_lift(v); g_sc.phase = 3; g_sc.t = 0;
-            } else a->frame = F_WALK0 + (t / 2) % 6;
+            } else a->frame = XF_ANIM(AN_CHEER, (t / 8) % 2);      /* carrying, arms overhead */
             break;
         case 3: {                                               /* over his head */
             double u = clampd(t / 18.0, 0, 1), h = stand_height(a);
