@@ -107,6 +107,10 @@ static void uq_begin(Pet *p, int kind)
 #include "gangs.h"
 static int start_unique(Pet *p)
 {
+    if (p->who == WHO_AADEN) {                          /* his one: tells Trey to work on jumpline (needs Trey close by) */
+        if (!uq_free(p) || !jl_ok(p) || !start_gang(GX_JUMPLINE, p->who)) return 0;
+        say(p, L"hold on", 25); return 1;
+    }
     if (p->who < 0 || p->who >= 17 /* one per character */ || !uq_free(p)) return 0;
     int kind = p->who + 1;
     if (kind == UQ_YOYO && rnd(0, 1) && start_heli(p)) return 1;                                                     /* Yottsu's other one */
@@ -426,6 +430,6 @@ static void uq_tick(void)
     g_uq_next = g_tick + (unsigned)(rnd(5, 12) * TPS);
     if (first || g_gun || uq_busy() >= 2) return;                              /* never more than two at once */
     int c[WHO_COUNT], n = 0;
-    for (int i = 0; i < WHO_COUNT && i < 17; i++) if (uq_free(&g_pets[i])) c[n++] = i;
+    for (int i = 0; i < WHO_COUNT; i++) if (uq_free(&g_pets[i])) c[n++] = i;
     if (n) start_unique(&g_pets[c[rand() % n]]);
 }

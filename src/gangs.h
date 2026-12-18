@@ -5,7 +5,7 @@
 enum { GX_HIGHFIVE = 40, GX_CATCH, GX_SEESAW, GX_PILLOW, GX_ARM,                  /* two */
        GX_ROPE, GX_MONKEY, GX_BAND, GX_RPS, GX_FIRE,                              /* three */
        GX_TUG, GX_VOLLEY, GX_BLANKET, GX_CARDS, GX_DRAGON,                        /* four */
-       GX_LAPTOP, GX_YAMS, GX_SHOT, GX_END };                                     /* aimed: Rock, Counterclockwise, Circuit */
+       GX_LAPTOP, GX_YAMS, GX_SHOT, GX_JUMPLINE, GX_END };                         /* aimed: Rock, Counterclockwise, Circuit, Aaden */
 static struct { int kind, n, m[4], t, phase, k, shots; double cx, gap; double bx, by, bvx, bvy, a, av; int flag; unsigned next; } g_ga;
 #define offsetof_ga_t ((size_t)((char *)&g_ga.t - (char *)&g_ga))
 static int g_ga_count(int kind) { return kind < GX_ROPE ? 2 : kind < GX_TUG ? 3 : kind < GX_LAPTOP ? 4 : 1; }
@@ -95,9 +95,60 @@ static void ga_knock_target(double vx, double vy)
     if (o->uq == g_ga.kind) { o->uq = 0; o->gen++; act_end(o); }
     pet_knock(o, vx * o->s, vy * o->s, o->plat);
 }
+/* Aaden: walks up to Trey and tells him to work on jumpline; Trey lasers him (he is not vaporised, just launched very far) */
+static int jl_ok(Pet *p) { Pet *o = &g_pets[WHO_TREY]; return o != p && uq_free(o) && o->plat == p->plat && fabs(o->px - p->px) < 700 * p->s; }
+static void jl_launch(void)
+{
+    Pet *v = ga_m(0), *s = ga_m(1);
+    double dir = v->px < s->px ? -1 : 1;
+    g_ga.m[0] = g_ga.m[1]; g_ga.n = 1;                   /* Trey stays in the scene; Aaden is no longer part of it */
+    if (v->uq == g_ga.kind) { v->uq = 0; v->gen++; act_end(v); }
+    pet_knock(v, dir * 1700 * v->s, -760 * v->s, v->plat);
+}
+static int jl_step(int t)
+{
+    Pet *p = ga_m(0);
+    if (g_ga.phase <= 1) {
+        if (!jl_ok(p)) return 0;
+        Pet *o = &g_pets[WHO_TREY]; g_ga.n = 1; g_ga.cx = p->px; g_ga.phase = 2; g_ga.k = WHO_TREY; g_ga.t = 0;
+        p->facing = o->px < p->px ? -1 : 1;
+        return 1;
+    }
+    Pet *o = &g_pets[g_ga.k];
+    if (g_ga.phase == 2) {                              /* walks up to him */
+        if (!o->alive || o->plat != p->plat || !on_ground(o) || o->rb_on) return 0;
+        p->facing = o->px < p->px ? -1 : 1;
+        if (fabs(o->px - p->px) > 130 * p->s) {
+            double was = p->px; ev_walk(p, o->px - p->facing * 120 * p->s, 2.6 * p->s * 30 / TPS);
+            return t < 10 * TPS && fabs(p->px - was) > 0.01;
+        }
+        if (!uq_free(o)) return t < 10 * TPS;
+        uq_begin(o, g_ga.kind); g_ga.m[1] = g_ga.k; g_ga.n = 2;
+        o->facing = o->px < p->px ? 1 : -1;
+        g_ga.cx = (p->px + o->px) / 2; g_ga.phase = 3; g_ga.t = 0;
+        say(o, L"huh?", 30);
+        return 1;
+    }
+    if (g_ga.phase == 3) {                              /* the request */
+        p->frame = t > 3 ? XF_ANIM(AN_POINT, 0) : F_STAND; o->frame = F_STAND;
+        if (t == 3) say(p, L"trey work on jumpline", 70);
+        if (t == (int)(1.4 * TPS)) say(o, L"no.", 25);
+        if (t >= (int)(1.9 * TPS)) { g_ga.phase = 4; g_ga.t = 0; g_ga.gap = p->px < o->px ? -1 : 1; laser_beams(o, p); }
+        return 1;
+    }
+    o->frame = XF_ANIM(AN_POINT, 0);                    /* phase 4: instantly lasered */
+    if (g_ga.n == 2) {
+        p->frame = F_SURPRISED;
+        if (t == 5) jl_launch();
+        return 1;
+    }
+    if (t == (int)(0.9 * TPS)) say(o, L"you work on it", 60);
+    return t < (int)(2.4 * TPS);
+}
 /* Rock, Counterclockwise and Circuit: walk into range, then let fly. Returns 0 when done. */
 static int aimed_step(int t)
 {
+    if (g_ga.kind == GX_JUMPLINE) return jl_step(t);
     Pet *p = ga_m(0);
     double g = uq_grav(p), l, r; int el, er; walk_bounds(p, &l, &r, &el, &er);
     if (g_ga.kind == GX_LAPTOP && g_ga.phase == 0) {                    /* first, the boot */
@@ -319,11 +370,12 @@ static int ga_step(int t)
 static void ga_draw(Pet *p, uint32_t *buf)
 {
     double X = ga_x(p), Y = -p->hop / p->s;
-    if (g_ga.kind == GX_LAPTOP || g_ga.kind == GX_YAMS || g_ga.kind == GX_SHOT) X = (p->px - g_ga.cx) / p->s;
+    if (g_ga.kind >= GX_LAPTOP) X = (p->px - g_ga.cx) / p->s;
     Pic c = { buf, p->fw, p->fh, p->s, p->fw * 0.5 - X * p->s, CV_GROUND * p->s + Y * p->s, 1 };
     int t = g_ga.t, sec = TPS, k = g_ga.kind, lead = p->who == g_ga.m[0];
     int set = g_ga.phase;                                                  /* (still walking into place: no props yet) */
     Pet *a = ga_m(0), *b = g_ga.n > 1 ? ga_m(1) : 0;
+    if (k == GX_JUMPLINE) return;                                         /* (the laser is Evil Gotham's own beams, laser_beams in core.h) */
     if (k >= GX_LAPTOP) {
         double hx = ga_hx(a), hy = ga_hy(a), dir = a->facing;
         if (k == GX_SHOT) {

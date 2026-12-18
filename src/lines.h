@@ -1159,9 +1159,48 @@ static const wchar_t *MX_REVIVE[] = { L"Huh? Aj...", L"I'm back!", L"What happen
 static const wchar_t *MX_PATCH[] = { L"Tack!", L"Thank you!", L"Much better!",
     L"Tack så mycket!", L"Much better" };
 
+/* ============================================================ Aaden: lowercase, rambling, a websim game maker; plugs jumpline (itch.io), chop, voxelta; plunder is fart; loves miku */
+static const wchar_t *AD_IDLE[] = { L"guys get jumpline on itch.io", L"plunder is fart", L"and i love miku", L"random chop update for no reason",
+    L"yall gotta make more maps on voxelta", L"jumpline is on itch.io btw", L"teaser for a game im working on", L"guys i love miku",
+    L"did i say get jumpline on itch.io", L"plunder is fart btw", L"bro idk", L"i think its astra??", L"yo i dont know bro",
+    L"buddy thats fakeline", L"thats been a thing", L"go to quests", L"send your user", L"thats true",
+    L"trey work on jumpline", L"why does trey always eat mangoes", L"watch", L"new chop update soon (no)",
+    L"guys make fun of trey for not knowing jumpline lore", L"anyone want to test my game", L"i should post this in show and tell",
+    L"miku is so good", L"you should get jumpline on itch.io", L"chop is a game about chomping and building" };
+static const wchar_t *AD_CLICK[] = { L"yo", L"bro?", L"what", L"i was replying to you btw", L"huh", L"yes??", L"hold on", L"watch", L"bro idk" };
+static const wchar_t *AD_DRAG[] = { L"bro put me down", L"yo yo yo", L"where are we going", L"this is not in the teaser", L"bro", L"im too high",
+    L"guys help", L"thats not how jumpline works" };
+static const wchar_t *AD_THROWN[] = { L"BRO", L"AAAAA", L"yo!!", L"thats fakeline!!", L"WATCH WATCH WATCH", L"NOT AGAIN", L"JUMPLINE PHYSICS", L"bro!!" };
+static const wchar_t *AD_LAND[] = { L"ow bro", L"that hurt", L"bro...", L"thats been a thing", L"ow my game", L"yo my back", L"fakeline" };
+static const wchar_t *AD_GETUP[] = { L"im good", L"ok im good", L"bro", L"anyway", L"i love miku", L"thats my answer" };
+static const wchar_t *AD_WAKE[] = { L"huh", L"i fell asleep making chop", L"yo what time is it", L"wait what", L"i was working on jumpline i swear" };
+static const wchar_t *AD_PET[] = { L"bro thanks", L"hehe", L"thats nice", L"get jumpline on itch.io", L"ok thats cool", L"thanks bro" };
+static const wchar_t *AD_WAVE[] = { L"yo", L"hey chat", L"whats up", L"hi" };
+static const wchar_t *AD_HI[] = { L"guys get jumpline on itch.io", L"yo its aaden", L"hey, i love miku", L"plunder is fart" };
+static const wchar_t *AD_BYE[] = { L"bye", L"see yall", L"gtg" };
+static const wchar_t *AD_ZZZ[] = { L"zzz... jumpline...", L"zzz... miku...", L"zzz", L"zz... chop update..." };
+static const wchar_t *AD_WINDOW[] = { L"nice view", L"i can see my game from here", L"yo this is high", L"is this a platformer" };
+static const wchar_t *AD_RIDE[] = { L"this is a jumpline mechanic", L"yo slow down", L"wheee", L"bro this is fast" };
+static const wchar_t *AD_STARE[] = { L"what", L"bro?", L"is it the jumpline teaser", L"yes?" };
+static const wchar_t *AD_HOP[] = { L"jump", L"jumpline moment", L"hop", L"yo" };
+static const wchar_t *AD_MORNING[] = { L"morning", L"i stayed up making chop", L"yo morning", L"jumpline time" };
+static const wchar_t *AD_NIGHT[] = { L"night", L"im tired bro", L"one more chop update", L"gn" };
+static const wchar_t *AD_COMFORT[] = { L"its ok bro", L"dont worry", L"you good?", L"thats been a thing, youll be ok", L"i love miku, it helps" };
+static const wchar_t *AD_TAG[] = { L"your it", L"tag", L"catch me", L"jumpline speed" };
+static const wchar_t *AD_CATCH[] = { L"got you", L"tag", L"gotcha" };
+static const wchar_t *AD_TAGEND[] = { L"ok im tired", L"that was fun", L"gg", L"anyway" };
+static const wchar_t *AD_KNOCK[] = { L"yo sorry", L"bro", L"my bad", L"hey" };
+static const wchar_t *AD_HUG[] = { L"group hug", L"come here bro", L"hug", L"hey chat, hug" };
+static const wchar_t *AD_HUGBACK[] = { L"thanks bro", L"aww", L"ok thats nice", L"hehe" };
+static const wchar_t *AD_SHOT[] = { L"BRO", L"why", L"ow!!", L"thats fakeline", L"YO", L"stop" };
+static const wchar_t *AD_SCARED[] = { L"bro stop", L"yo yo yo", L"put that away", L"im just trying to plug jumpline" };
+static const wchar_t *AD_MOURN[] = { L"bro...", L"wake up", L"yo...", L"no way", L"thats not in the teaser" };
+static const wchar_t *AD_REVIVE[] = { L"huh", L"im back", L"what happened", L"yo what" };
+static const wchar_t *AD_PATCH[] = { L"thanks bro", L"patched", L"thats a good patch", L"ok better" };
+
 /* ============================================================ conversations
  * a starts, b answers; `who` says who speaks each line ('a' or 'b'). Any pair can also be started by b (roles swap). */
-enum { WHO_CLOCKWISE, WHO_CCW, WHO_MINA, WHO_YOTTSU, WHO_BRANDON, WHO_GABRIELLE, WHO_CICI, WHO_ELIA, WHO_NONAME, WHO_TREY, WHO_CIRCUIT, WHO_PIERRE, WHO_ROCK, WHO_KAI, WHO_PLAYERZ, WHO_DEW, WHO_MAXI, WHO_COUNT };
+enum { WHO_CLOCKWISE, WHO_CCW, WHO_MINA, WHO_YOTTSU, WHO_BRANDON, WHO_GABRIELLE, WHO_CICI, WHO_ELIA, WHO_NONAME, WHO_TREY, WHO_CIRCUIT, WHO_PIERRE, WHO_ROCK, WHO_KAI, WHO_PLAYERZ, WHO_DEW, WHO_MAXI, WHO_AADEN, WHO_COUNT };
 typedef struct { int a, b; const char *who; const wchar_t *l[6]; } Convo;
 
 static const Convo CONVOS[] = {
@@ -1381,46 +1420,60 @@ static const Convo CONVOS[] = {
     { WHO_MAXI, WHO_GABRIELLE, "aba", { L"Cute ears!", L"obviously.", L"Oj." } },
     { WHO_MAXI, WHO_NONAME, "aba", { L"Where do you live?", L"here i think", L"Slussen for me" } },
     { WHO_MAXI, WHO_ELIA, "aba", { L"Hej!", L"hej~ \x2665", L"You learn fast!" } },
+    { WHO_AADEN, WHO_TREY, "abab", { L"trey work on jumpline", L"ok after i push to main", L"guys make fun of trey", L"bro" } },
+    { WHO_TREY, WHO_AADEN, "aba", { L"aaden did you make a game again", L"its jumpline, get it on itch.io", L"bro" } },
+    { WHO_AADEN, WHO_CIRCUIT, "aba", { L"circuit did you try chop", L"bro i was busy with chess", L"play it" } },
+    { WHO_AADEN, WHO_MAXI, "aba", { L"maxi do you like miku", L"Hallå! Ja, I made an 音MAD of her", L"yo send it" } },
+    { WHO_KAI, WHO_AADEN, "aba", { L"Aaden, what is jumpline?", L"its a game, its on itch.io", L"I will check it out." } },
+    { WHO_AADEN, WHO_PLAYERZ, "aba", { L"hey chat", L"Hey Chat", L"yo you said it" } },
+    { WHO_AADEN, WHO_ROCK, "aba", { L"rock does rockos run jumpline", L"Not yet!", L"bro" } },
+    { WHO_DEW, WHO_AADEN, "abab", { L"please go away", L"plunder is fart", L"what the hell", L"i love miku" } },
+    { WHO_AADEN, WHO_PIERRE, "aba", { L"pierre do you like miku", L"bonjour... oui", L"yo nice" } },
+    { WHO_AADEN, WHO_CCW, "aba", { L"mia want to test voxelta", L"i like yams", L"thats been a thing" } },
+    { WHO_AADEN, WHO_CICI, "aba", { L"cici get jumpline on itch.io", L"ok!! :3", L"thanks bro" } },
+    { WHO_YOTTSU, WHO_AADEN, "aba", { L"aaden!! play jumpline with me!!", L"get it on itch.io", L"ok!!" } },
 };
 #define CONVO_COUNT (int)(sizeof(CONVOS) / sizeof(CONVOS[0]))
 
 /* what someone shouts when you throw a family member: REACT[watcher][thrown];
    what they cry out when someone goes down: DOWN[watcher][victim] */
 static const wchar_t *REACT[WHO_COUNT][WHO_COUNT] = {
-    /* clockwise  */ { L"", L"HAHA", L"p,ut h,er d,own!!", L"th,at's m,y s,on!!", L"h,ey!!", L"w,hoa", L"\x00a1" L"c,uidado!", L"h,uh", L"w,here's h,e g,oing" , L"bro lol", L"bro lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* ccw        */ { L"BROTHER lol", L"", L"mina!!", L"kiddo!!", L"brandon!! lol", L"gabby!!", L"fly cici fly!!", L"lmao elia", L"no name?? lol" , L"mia flew lol", L"mia??", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* mina       */ { L"...he'll be fine.", L"mia...", L"", L"be careful with him!", L"oh dear.", L"gently, please.", L"careful!", L"hm.", L"...oh." , L"mina??", L"oh no", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* yottsu     */ { L"DAD!!", L"aunt mia's flying!!", L"MOM!!", L"", L"BRANDON!!", L"WOW!!", L"cici!!", L"whoa!!", L"he's flying!!" , L"kiddo lol", L"kiddo!!", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* brandon    */ { L"...dude.", L"whoa.", L"hey, careful.", L"YOTTSU-", L"", L"gabrielle!", L"yikes.", L"...huh.", L"uh." , L"bro.", L"bro...", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* gabrielle  */ { L"hmph. deserved.", L"whoa!", L"hey!!", L"careful!!", L"HA.", L"", L"cici!!", L"serves her right.", L"...what." , L"yikes", L"yikes", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* cici       */ { L"wheee!! :3", L"mia flying!!", L"mina!!", L"yottsu!!", L"brandon!!", L"gabby!!", L"", L"elia!!", L"no name!! :3" , L"cici??", L"cici!!", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* elia       */ { L"hehe~", L"oh my~", L"how rough~", L"little one~!", L"hehe~", L"oh dear~", L"cute~", L"", L"hehe~ he didn't notice~" , L"lmao", L"elia lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* noname     */ { L"clockwise!!", L"huh?", L"oh?", L"wheee?", L"huh", L"whoa", L"fox!!", L"huh?", L"" , L"huh", L"no name lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* trey       */ { L"bro lol", L"mia??", L"oh no", L"kiddo!!", L"bro...", L"yikes", L"cici!!", L"elia lol", L"no name lol", L"", L"bro lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* circuit    */ { L"bro lol", L"mia??", L"oh no", L"kiddo!!", L"bro...", L"yikes", L"cici!!", L"elia lol", L"no name lol", L"trey lol", L"", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* pierre     */ { L"oh my...", L"mia...", L"oh no", L"kiddo...", L"oh...", L"oh dear...", L"cici...", L"elia...", L"hm...", L"trey...", L"circuit...", L"", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* rock       */ { L"Whoa!", L"Mia!", L"Oh no!", L"Kiddo!", L"Whoa!", L"Oh!", L"Cici!", L"Elia!", L"Huh?", L"Trey!", L"Circuit!", L"Pierre!", L"", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* kai        */ { L"あっ！", L"Mia！", L"Oh no!", L"Kiddo!", L"あっ!", L"Oh!", L"Cici!", L"Elia!", L"Huh?", L"Trey!", L"Circuit!", L"Pierre!", L"Rock!", L"", L"Hm, Who's that", L"what the hell", L"Oj!" },
-    /* playerz    */ { L"Whoa", L"Mia", L"Oh no", L"Kid", L"Whoa", L"Oh", L"Cici", L"Elia", L"Huh", L"Trey", L"Circuit", L"Pierre", L"Rock", L"Kai", L"", L"Dew", L"Oj!" },
-    /* dew        */ { L"dumbass", L"mia?", L"oh no", L"kid!", L"hey", L"ow", L"cici", L"elia", L"huh", L"trey", L"circuit", L"pierre", L"rock lol", L"kai", L"playerz", L"", L"Oj!" },
-    /* maxi       */ { L"Oj!", L"Mia!", L"Oj, no!", L"Kid!", L"Oj!", L"Oj!", L"Cici!", L"Elia!", L"Hm?", L"Trey!", L"Circuit!", L"Pierre!", L"Rock!", L"Kai!", L"Playerz!", L"Dew!", L"" },
+    /* clockwise  */ { L"", L"HAHA", L"p,ut h,er d,own!!", L"th,at's m,y s,on!!", L"h,ey!!", L"w,hoa", L"\x00a1" L"c,uidado!", L"h,uh", L"w,here's h,e g,oing" , L"bro lol", L"bro lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"AADEN lol" },
+    /* ccw        */ { L"BROTHER lol", L"", L"mina!!", L"kiddo!!", L"brandon!! lol", L"gabby!!", L"fly cici fly!!", L"lmao elia", L"no name?? lol" , L"mia flew lol", L"mia??", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"AADEN lol" },
+    /* mina       */ { L"...he'll be fine.", L"mia...", L"", L"be careful with him!", L"oh dear.", L"gently, please.", L"careful!", L"hm.", L"...oh." , L"mina??", L"oh no", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden..." },
+    /* yottsu     */ { L"DAD!!", L"aunt mia's flying!!", L"MOM!!", L"", L"BRANDON!!", L"WOW!!", L"cici!!", L"whoa!!", L"he's flying!!" , L"kiddo lol", L"kiddo!!", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"AADEN lol" },
+    /* brandon    */ { L"...dude.", L"whoa.", L"hey, careful.", L"YOTTSU-", L"", L"gabrielle!", L"yikes.", L"...huh.", L"uh." , L"bro.", L"bro...", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden..." },
+    /* gabrielle  */ { L"hmph. deserved.", L"whoa!", L"hey!!", L"careful!!", L"HA.", L"", L"cici!!", L"serves her right.", L"...what." , L"yikes", L"yikes", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden..." },
+    /* cici       */ { L"wheee!! :3", L"mia flying!!", L"mina!!", L"yottsu!!", L"brandon!!", L"gabby!!", L"", L"elia!!", L"no name!! :3" , L"cici??", L"cici!!", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"AADEN lol" },
+    /* elia       */ { L"hehe~", L"oh my~", L"how rough~", L"little one~!", L"hehe~", L"oh dear~", L"cute~", L"", L"hehe~ he didn't notice~" , L"lmao", L"elia lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden..." },
+    /* noname     */ { L"clockwise!!", L"huh?", L"oh?", L"wheee?", L"huh", L"whoa", L"fox!!", L"huh?", L"" , L"huh", L"no name lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden..." },
+    /* trey       */ { L"bro lol", L"mia??", L"oh no", L"kiddo!!", L"bro...", L"yikes", L"cici!!", L"elia lol", L"no name lol", L"", L"bro lol", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden lol" },
+    /* circuit    */ { L"bro lol", L"mia??", L"oh no", L"kiddo!!", L"bro...", L"yikes", L"cici!!", L"elia lol", L"no name lol", L"trey lol", L"", L"oh... bonjour", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden lol" },
+    /* pierre     */ { L"oh my...", L"mia...", L"oh no", L"kiddo...", L"oh...", L"oh dear...", L"cici...", L"elia...", L"hm...", L"trey...", L"circuit...", L"", L"Oh! Try RockOS!", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"aaden..." },
+    /* rock       */ { L"Whoa!", L"Mia!", L"Oh no!", L"Kiddo!", L"Whoa!", L"Oh!", L"Cici!", L"Elia!", L"Huh?", L"Trey!", L"Circuit!", L"Pierre!", L"", L"あっ、大丈夫？", L"Hm, Who's that", L"what the hell", L"Oj!", L"Aaden!" },
+    /* kai        */ { L"あっ！", L"Mia！", L"Oh no!", L"Kiddo!", L"あっ!", L"Oh!", L"Cici!", L"Elia!", L"Huh?", L"Trey!", L"Circuit!", L"Pierre!", L"Rock!", L"", L"Hm, Who's that", L"what the hell", L"Oj!", L"Aaden!" },
+    /* playerz    */ { L"Whoa", L"Mia", L"Oh no", L"Kid", L"Whoa", L"Oh", L"Cici", L"Elia", L"Huh", L"Trey", L"Circuit", L"Pierre", L"Rock", L"Kai", L"", L"Dew", L"Oj!", L"Aaden!" },
+    /* dew        */ { L"dumbass", L"mia?", L"oh no", L"kid!", L"hey", L"ow", L"cici", L"elia", L"huh", L"trey", L"circuit", L"pierre", L"rock lol", L"kai", L"playerz", L"", L"Oj!", L"aaden..." },
+    /* maxi       */ { L"Oj!", L"Mia!", L"Oj, no!", L"Kid!", L"Oj!", L"Oj!", L"Cici!", L"Elia!", L"Hm?", L"Trey!", L"Circuit!", L"Pierre!", L"Rock!", L"Kai!", L"Playerz!", L"Dew!", L"", L"Aaden!" },
+    /* aaden      */ { L"clockwise?!", L"mia?!", L"mina?!", L"yottsu?!", L"brandon?!", L"gabrielle?!", L"cici?!", L"elia?!", L"no name?!", L"trey?!", L"circuit?!", L"pierre?!", L"rock?!", L"kai?!", L"playerz?!", L"dew?!", L"maxi?!", L"" },
 };
 static const wchar_t *DOWN[WHO_COUNT][WHO_COUNT] = {
-    /* clockwise  */ { L"", L"h,ermana!!", L"MINA!!", L"YOTTSU!! n,o n,o n,o", L"h,ey, k,id!!", L"n,o n,o", L"\x00bf" L"c,ici?!", L"...e,lia?", L"h,ey,, w,ake up,," , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* ccw        */ { L"BROTHER!!", L"", L"MINA!!", L"KIDDO!!", L"brandon!!", L"GABBY!!", L"CICI!!", L"elia!!", L"no name!!" , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* mina       */ { L"...no. no no no.", L"mia!", L"", L"YOTTSU!", L"brandon!", L"gabrielle!", L"cici!", L"elia...", L"...!" , L"trey!", L"circuit!", L"pierre!", L"rock!", L"kai!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* yottsu     */ { L"DAD!! ;-;", L"AUNT MIA!!", L"MOM!! ;-;", L"", L"BRANDON!! ;-;", L"GABRIELLE!!", L"CICI!!", L"elia??", L"no name!!" , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* brandon    */ { L"...hey!", L"mia!!", L"mina!", L"YOTTSU!!", L"", L"GABRIELLE!!", L"cici!", L"...elia?", L"hey..." , L"trey!", L"circuit!", L"pierre!", L"rock!", L"kai!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* gabrielle  */ { L"clockwise!", L"mia!!", L"mina!!", L"yottsu!!", L"...brandon?!", L"", L"CICI!!", L"elia?!", L"no name!" , L"trey?!", L"circuit?!", L"pierre?!", L"rock?!", L"kai?!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* cici       */ { L"CLOCKWISE!! ;-;", L"MIA!!", L"MINA!!", L"YOTTSU!!", L"BRANDON!!", L"GABBY!!", L"", L"ELIA!!", L"NO NAME!! ;-;" , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* elia       */ { L"...oh~", L"oh my...", L"mina...", L"little one...", L"...oh.", L"oh dear...", L"cici...", L"", L"...hm." , L"trey...", L"circuit...", L"pierre...", L"rock...", L"kai...", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* noname     */ { L"CLOCKWISE?!", L"huh?", L"oh no", L"wake up?", L"huh", L"oh", L"fox?", L"huh?", L"" , L"trey?", L"circuit?", L"pierre?", L"rock?", L"kai?", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* trey       */ { L"BRO!!", L"MIA!!", L"mina bro", L"YOTTSU!!", L"hey brandon", L"gabrielle!!", L"CICI!!", L"elia bro", L"no name bro", L"", L"CIRCUIT BRO", L"PIERRE BRO", L"ROCK BRO", L"KAI BRO", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* circuit    */ { L"BRO!!", L"MIA!!", L"mina bro", L"YOTTSU!!", L"hey brandon", L"gabrielle!!", L"CICI!!", L"elia bro", L"no name bro", L"TREY BRO", L"", L"PIERRE BRO", L"ROCK BRO", L"KAI BRO", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* pierre     */ { L"oh no...", L"mia...!", L"mina...", L"yottsu...!", L"brandon...", L"gabrielle...", L"cici...!", L"elia...", L"no name...", L"trey...!", L"circuit...!", L"", L"rock...!", L"kai...!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* rock       */ { L"Oh no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* kai        */ { L"Oh no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"Rock!!", L"", L"PLAYERZ!!", L"DEW!!", L"MAXI!!" },
-    /* playerz    */ { L"Oh no", L"Mia", L"Mina", L"Yottsu", L"Brandon", L"Gabrielle", L"Cici", L"Elia", L"No Name", L"Trey", L"Circuit", L"Pierre", L"Rock!!", L"Kai", L"", L"Dew", L"MAXI!!" },
-    /* dew        */ { L"what the hell", L"mia!", L"mina!", L"yottsu!", L"brandon", L"gabrielle", L"cici", L"elia", L"no name", L"trey!!", L"circuit!", L"pierre", L"rock", L"kai!", L"playerz!!", L"", L"MAXI!!" },
-    /* maxi       */ { L"Aj, no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"Rock!!", L"Kai!!", L"Playerz!", L"Dew!!", L"" },
+    /* clockwise  */ { L"", L"h,ermana!!", L"MINA!!", L"YOTTSU!! n,o n,o n,o", L"h,ey, k,id!!", L"n,o n,o", L"\x00bf" L"c,ici?!", L"...e,lia?", L"h,ey,, w,ake up,," , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"AADEN!!" },
+    /* ccw        */ { L"BROTHER!!", L"", L"MINA!!", L"KIDDO!!", L"brandon!!", L"GABBY!!", L"CICI!!", L"elia!!", L"no name!!" , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"AADEN!!" },
+    /* mina       */ { L"...no. no no no.", L"mia!", L"", L"YOTTSU!", L"brandon!", L"gabrielle!", L"cici!", L"elia...", L"...!" , L"trey!", L"circuit!", L"pierre!", L"rock!", L"kai!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"aaden!" },
+    /* yottsu     */ { L"DAD!! ;-;", L"AUNT MIA!!", L"MOM!! ;-;", L"", L"BRANDON!! ;-;", L"GABRIELLE!!", L"CICI!!", L"elia??", L"no name!!" , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"AADEN!!" },
+    /* brandon    */ { L"...hey!", L"mia!!", L"mina!", L"YOTTSU!!", L"", L"GABRIELLE!!", L"cici!", L"...elia?", L"hey..." , L"trey!", L"circuit!", L"pierre!", L"rock!", L"kai!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"aaden!" },
+    /* gabrielle  */ { L"clockwise!", L"mia!!", L"mina!!", L"yottsu!!", L"...brandon?!", L"", L"CICI!!", L"elia?!", L"no name!" , L"trey?!", L"circuit?!", L"pierre?!", L"rock?!", L"kai?!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"aaden!" },
+    /* cici       */ { L"CLOCKWISE!! ;-;", L"MIA!!", L"MINA!!", L"YOTTSU!!", L"BRANDON!!", L"GABBY!!", L"", L"ELIA!!", L"NO NAME!! ;-;" , L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"AADEN!!" },
+    /* elia       */ { L"...oh~", L"oh my...", L"mina...", L"little one...", L"...oh.", L"oh dear...", L"cici...", L"", L"...hm." , L"trey...", L"circuit...", L"pierre...", L"rock...", L"kai...", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"aaden!" },
+    /* noname     */ { L"CLOCKWISE?!", L"huh?", L"oh no", L"wake up?", L"huh", L"oh", L"fox?", L"huh?", L"" , L"trey?", L"circuit?", L"pierre?", L"rock?", L"kai?", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"aaden!" },
+    /* trey       */ { L"BRO!!", L"MIA!!", L"mina bro", L"YOTTSU!!", L"hey brandon", L"gabrielle!!", L"CICI!!", L"elia bro", L"no name bro", L"", L"CIRCUIT BRO", L"PIERRE BRO", L"ROCK BRO", L"KAI BRO", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"AADEN BRO" },
+    /* circuit    */ { L"BRO!!", L"MIA!!", L"mina bro", L"YOTTSU!!", L"hey brandon", L"gabrielle!!", L"CICI!!", L"elia bro", L"no name bro", L"TREY BRO", L"", L"PIERRE BRO", L"ROCK BRO", L"KAI BRO", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"AADEN BRO" },
+    /* pierre     */ { L"oh no...", L"mia...!", L"mina...", L"yottsu...!", L"brandon...", L"gabrielle...", L"cici...!", L"elia...", L"no name...", L"trey...!", L"circuit...!", L"", L"rock...!", L"kai...!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"aaden!" },
+    /* rock       */ { L"Oh no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"Aaden!!" },
+    /* kai        */ { L"Oh no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"Rock!!", L"", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"Aaden!!" },
+    /* playerz    */ { L"Oh no", L"Mia", L"Mina", L"Yottsu", L"Brandon", L"Gabrielle", L"Cici", L"Elia", L"No Name", L"Trey", L"Circuit", L"Pierre", L"Rock!!", L"Kai", L"", L"Dew", L"MAXI!!", L"Aaden!!" },
+    /* dew        */ { L"what the hell", L"mia!", L"mina!", L"yottsu!", L"brandon", L"gabrielle", L"cici", L"elia", L"no name", L"trey!!", L"circuit!", L"pierre", L"rock", L"kai!", L"playerz!!", L"", L"MAXI!!", L"aaden!" },
+    /* maxi       */ { L"Aj, no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"Rock!!", L"Kai!!", L"Playerz!", L"Dew!!", L"", L"Aaden!!" },
+    /* aaden      */ { L"CLOCKWISE!!", L"MIA!!", L"MINA!!", L"YOTTSU!!", L"BRANDON!!", L"GABRIELLE!!", L"CICI!!", L"ELIA!!", L"NO NAME!!", L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"" },
 };

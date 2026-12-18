@@ -72,11 +72,11 @@ Speech is printed as it happens; the video shows the fake desktop.
 
 ## 2026 update (all three systems)
 
-New friends **Trey**, **Circuit**, **Pierre**, **Rock**, **Kai**, **Playerz**, **Dew** and **Maxi**, friends that may grab your mouse pointer, *Bring all friends*, longer speech bubbles, Big by default,
+New friends **Trey**, **Circuit**, **Pierre**, **Rock**, **Kai**, **Playerz**, **Dew**, **Maxi** and **Aaden**, friends that may grab your mouse pointer, *Bring all friends*, longer speech bubbles, Big by default,
 and a new Linux front-end on the shared engine. See **UPDATE-INSTRUCTIONS.md** for how to update macOS, Windows and Linux.
 
 ## Actions
 
 Every character has one of their own (`src/uniques.h`); there are two-, three- and four-pet games and the aimed ones
 (`src/gangs.h`); Kai's flight, Yottsu's helicopter, Trey's head hops and jumping at pets who hang off windows
-(`src/tricks.h`); and towers that hang from the top bar or join it to the floor (`src/towers.h`). They happen on their own.
+(`src/tricks.h`); Aaden telling Trey to work on jumpline, which gets him lasered across the screen (`src/gangs.h`); and towers that hang from the top bar or join it to the floor (`src/towers.h`). They happen on their own.

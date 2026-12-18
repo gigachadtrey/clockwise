@@ -9,6 +9,7 @@
 106 RCDATA "art/playerz.bin"
 107 RCDATA "art/dew.bin"
 108 RCDATA "art/maxi.bin"
+109 RCDATA "art/aaden.bin"
 1 24 "app.manifest"
 1 VERSIONINFO
 FILEVERSION 1,0,0,0

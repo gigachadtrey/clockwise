@@ -21,7 +21,7 @@ for path in sorted(glob.glob('src/*_data.h')):
     open(path, 'w').write(text)
     print('%-8s %8d words -> %7d bytes' % (name, count, len(packed)))
 
-NAMES = ['trey', 'circuit', 'pierre', 'rock', 'kai', 'playerz', 'dew', 'maxi']      # the order set_words() in src/core.h uses
+NAMES = ['trey', 'circuit', 'pierre', 'rock', 'kai', 'playerz', 'dew', 'maxi', 'aaden']      # the order set_words() in src/core.h uses
 h = '/* the character pixel files, in the order cw_blob() numbers them, with their lengths (written by tools/pack.py) */\n'
 h += '#pragma once\n#define CW_DAT_LEN %d\n' % os.path.getsize('res/Clockwise.dat')
 h += '#define ART_LIST(X) \\\n' + ' \\\n'.join('    X(%d, %s, "res/art/%s.bin", %d)' % (i, n.upper(), n, os.path.getsize('res/art/%s.bin' % n)) for i, n in enumerate(NAMES)) + '\n'
