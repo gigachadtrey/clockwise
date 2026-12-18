@@ -1477,3 +1477,25 @@ static const wchar_t *DOWN[WHO_COUNT][WHO_COUNT] = {
     /* maxi       */ { L"Aj, no!", L"Mia!!", L"Mina!", L"Yottsu!!", L"Brandon!", L"Gabrielle!", L"Cici!", L"Elia!", L"No Name!", L"Trey!!", L"Circuit!!", L"Pierre!", L"Rock!!", L"Kai!!", L"Playerz!", L"Dew!!", L"", L"Aaden!!" },
     /* aaden      */ { L"CLOCKWISE!!", L"MIA!!", L"MINA!!", L"YOTTSU!!", L"BRANDON!!", L"GABRIELLE!!", L"CICI!!", L"ELIA!!", L"NO NAME!!", L"TREY!!", L"CIRCUIT!!", L"PIERRE!!", L"ROCK!!", L"KAI!!", L"PLAYERZ!!", L"DEW!!", L"MAXI!!", L"" },
 };
+
+/* what each one says when nobody else is on the screen: LONELY[who][n], in their own way of talking */
+static const wchar_t *const LONELY[WHO_COUNT][4] = {
+    /* clockwise  */ { L"w,here is everyone", L"i'm a l,onely c,lock ;-;", L"h,ermana?? n,o one's h,ere", L"t,ick t,ock... n,obody" },
+    /* ccw        */ { L"where is everybody lol", L"hellooo?? anyone??", L"yams for one... boring", L"where's my brother" },
+    /* mina       */ { L"it's too quiet.", L"where did everyone go.", L"...it's lonely without them.", L"i hope they're eating." },
+    /* yottsu     */ { L"where is everybody!!", L"hello?? anyone??", L"i wanna play with someone!!", L"dad?? mom??" },
+    /* brandon    */ { L"...where is everyone.", L"quiet. too quiet.", L"...hello?", L"nobody here. great. ...not great." },
+    /* gabrielle  */ { L"where is everyone, honestly.", L"hmph. i'm not lonely. ...i'm lonely.", L"who's going to admire my ribbon.", L"ugh, nobody's here." },
+    /* cici       */ { L"where's everybody?? :(", L"hello?? :3 ...hello?", L"my box is lonely", L"i miss my friends ;-;" },
+    /* elia       */ { L"how quiet it is~ too quiet~", L"where did my little ones go~", L"i don't like being alone, dear...", L"come back, everyone~" },
+    /* noname     */ { L"where is everyone", L"huh? nobody's here", L"i'm alone? ...hm", L"hello? is anyone" },
+    /* trey       */ { L"where are all my friends at", L"bro where is everyone", L"its so quiet bro", L"anyone wanna hang out" },
+    /* circuit    */ { L"bro where's everyone at", L"nobody to play schack with", L"anybody wanna run some wads", L"it's so empty in here" },
+    /* pierre     */ { L"where is everyone...", L"so quiet...", L"nobody to share a sandwich with...", L"bonjour...? anyone..." },
+    /* rock       */ { L"Where is everyone?", L"Nobody to test RockOS on!", L"It's so quiet in here!", L"Hello? Anyone want to try Slate?" },
+    /* kai        */ { L"Where is everyone?", L"誰もいませんか？", L"没有人吗？", L"It is quiet here." },
+    /* playerz    */ { L"Hey Chat, where is everyone", L"Is anyone here", L"Nobody to ask", L"Hey Chat?" },
+    /* dew        */ { L"where is everyone, dumbass", L"nobody here. go figure", L"it's quiet. i hate it", L"fine. come back. i guess" },
+    /* maxi       */ { L"Hallå? Where is everyone?", L"Oj, it's so quiet", L"Nobody to talk trains with", L"Hej? Anyone?" },
+    /* aaden      */ { L"where are all my friends at", L"bro where is everyone", L"guys? get jumpline on itch.io? guys?", L"nobody here to hear about jumpline" },
+};

@@ -1538,6 +1538,14 @@ static int start_pull(void);
 static int start_hang_party(void);
 static int start_stretch(void);
 static int ev_start(Pet *near_pet, int kind);
+/* what to say when just talking: alone on the screen, often a lonely line (LONELY in lines.h), otherwise an idle one */
+static const wchar_t *idle_line(Pet *p)
+{
+    int others = 0;
+    for (int i = 0; i < WHO_COUNT; i++) if (&g_pets[i] != p && g_pets[i].alive) others++;
+    if (!others && rnd(0, 99) < 45) return LONELY[p->who][rand() % 4];
+    return pick(CHARS[p->who].idle);
+}
 static void choose_next(Pet *p)
 {
     int r = rnd(0, 99);
@@ -1559,7 +1567,7 @@ static void choose_next(Pet *p)
     else if (r < 48) { p->walk_follow = 1; p->walk_to = -1; set_state(p, ST_WALK, rnd(90, 260)); }
     else if (r < 63) { p->sit_sleep = 0; set_state(p, ST_SIT, rnd(200, 560)); }
     else if (r < 70) { set_state(p, ST_WAVE, 54); }
-    else if (r < 76) { say(p, pick(CHARS[p->who].idle), 85); set_state(p, ST_STAND, rnd(60, 120)); }
+    else if (r < 76) { say(p, idle_line(p), 85); set_state(p, ST_STAND, rnd(60, 120)); }
     else             { if (rnd(0, 2) == 0) p->facing = -p->facing; set_state(p, ST_STAND, rnd(40, 130)); }
 }
 
@@ -3111,7 +3119,7 @@ static void step(Pet *p)
         int dp = day_part();
         if (p->b_life <= 0 && any_dead() && !(p->st == ST_SIT && p->sit_sleep)) say(p, pick(CHARS[p->who].mourn), 85);
         else if (p->b_life <= 0) say(p, p->st == ST_SIT && p->sit_sleep ? pick(CHARS[p->who].zzz) :
-                                   (dp && rnd(0, 5) == 0 ? pick(dp == 1 ? CHARS[p->who].morning : CHARS[p->who].night) : pick(CHARS[p->who].idle)), 85);
+                                   (dp && rnd(0, 5) == 0 ? pick(dp == 1 ? CHARS[p->who].morning : CHARS[p->who].night) : idle_line(p)), 85);
     }
     if (p->alpha < 255 && p->st != ST_BYE) { p->alpha += 30; if (p->alpha > 255) p->alpha = 255; }
 
